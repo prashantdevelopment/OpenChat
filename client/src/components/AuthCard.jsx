@@ -1,5 +1,5 @@
-import { Link } from "react-router";
 import { ArrowUpRightIcon } from "lucide-react";
+import { Wordmark } from "./Brand.jsx";
 import { Button } from "@/components/ui/button";
 
 // Frame for the pages outside the chat (login, register, unlock, 404), set
@@ -10,9 +10,7 @@ import { Button } from "@/components/ui/button";
 const AuthCard = ({ title, description, children, footer, tagline = ["Private letters,", "across India."] }) => (
   <main className="grid min-h-dvh place-items-center bg-background px-5 py-16 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:place-items-stretch lg:p-0">
     <div className="hidden flex-col justify-between border-r border-border p-12 lg:flex">
-      <Link to="/" className="font-heading text-3xl text-foreground no-underline">
-        Open<span className="text-brand italic">chat</span>
-      </Link>
+      <Wordmark className="text-3xl text-brand" />
       <p aria-hidden="true" className="font-heading text-[4rem] leading-[0.95] tracking-tight xl:text-[5.25rem]">
         {tagline[0]}
         <br />
@@ -25,9 +23,7 @@ const AuthCard = ({ title, description, children, footer, tagline = ["Private le
 
     <div className="w-full max-w-[460px] rounded-2xl border border-border bg-card px-6 py-8 shadow-[0_30px_60px_-34px_rgb(10_30_25/0.5)] sm:max-w-[500px] sm:px-10 sm:py-10 lg:mx-auto lg:flex lg:max-w-[560px] lg:flex-col lg:justify-center lg:rounded-none lg:border-0 lg:bg-transparent lg:px-12 lg:py-14 lg:shadow-none xl:px-16">
       <header className="mb-8 border-b border-border pb-7 text-center lg:hidden">
-        <Link to="/" className="font-heading text-[1.75rem] leading-none text-foreground no-underline">
-          Open<span className="text-brand italic">chat</span>
-        </Link>
+        <Wordmark className="mx-auto text-[1.75rem] text-brand" />
         <p aria-hidden="true" className="mt-4 font-heading text-[1.375rem] leading-[1.15] sm:text-[1.625rem]">
           {tagline[0]} <span className="text-brand italic">{tagline[1]}</span>
         </p>

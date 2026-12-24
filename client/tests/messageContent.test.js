@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { describeCall, describeMessage, parseAttachmentContent, parseCallContent } from "../src/lib/messageContent.js";
+import { deletedText, describeCall, describeMessage, encodeText, parseAttachmentContent, parseCallContent, parseText, quoteOf } from "../src/lib/messageContent.js";
 import { formatDuration, formatFileSize } from "../src/lib/attachments.js";
 
 const content = (file = {}, extra = {}) =>
@@ -9,7 +9,9 @@ describe("parseAttachmentContent", () => {
   it("reads the caption and the file details", () => {
     expect(parseAttachmentContent(content({ name: "IMG.jpg", size: 1234, duration: 0 }))).toEqual({
       caption: "Goa!",
-      file: { key: "a2V5", iv: "aXY=", mime: "image/jpeg", name: "IMG.jpg", size: 1234, width: 800, height: 600, duration: 0 },
+      replyTo: null,
+      forwarded: false,
+      file: { key: "a2V5", iv: "aXY=", mime: "image/jpeg", name: "IMG.jpg", size: 1234, width: 800, height: 600, duration: 0, peaks: "" },
     });
   });
 
@@ -38,6 +40,36 @@ describe("describeMessage", () => {
     expect(describeMessage("image", "broken")).toBe("Photo");
     expect(describeMessage("audio", content({ mime: "audio/webm", duration: 12.4 }))).toBe("Voice message (0:12)");
     expect(describeMessage("audio", "broken")).toBe("Voice message");
+  });
+});
+
+describe("replies and forwards", () => {
+  const replyTo = { id: "m1", sender: "u2", kind: "text", text: "Kab?" };
+
+  it("plain text stays plain; a reply or forward survives the round trip", () => {
+    expect(encodeText("namaste")).toBe("namaste");
+    expect(parseText("namaste")).toEqual({ text: "namaste", replyTo: null, forwarded: false });
+    expect(parseText(encodeText("Kal", { replyTo }))).toEqual({ text: "Kal", replyTo, forwarded: false });
+    expect(parseText(encodeText("Kal", { forwarded: true }))).toEqual({ text: "Kal", replyTo: null, forwarded: true });
+    expect(describeMessage("text", encodeText("Kal", { replyTo }))).toBe("Kal");
+  });
+
+  it("text that only looks like JSON, or a broken quote, is shown safely", () => {
+    expect(parseText('{"text":"x"}').text).toBe('{"text":"x"}');
+    expect(parseText(encodeText("Kal", { replyTo: { id: 5 } })).replyTo).toBeNull();
+  });
+
+  it("quotes a short extract without cutting an emoji in half", () => {
+    const quote = quoteOf({ _id: "m1", sender: "u2", messageType: "text" }, "🙂".repeat(300));
+    expect(quote.text.isWellFormed()).toBe(true);
+    expect(quote.text.length).toBeLessThanOrEqual(120);
+    expect(quoteOf({ _id: "m2", sender: "u2", messageType: "image" }, content()).text).toBe("Photo: Goa!");
+  });
+
+  it("says who deleted a message", () => {
+    expect(deletedText({ sender: "me", deletedBy: "me" }, "me")).toBe("You deleted this message");
+    expect(deletedText({ sender: "u2", deletedBy: "u2" }, "me")).toBe("This message was deleted");
+    expect(deletedText({ sender: "u2", deletedBy: "admin" }, "me")).toBe("An admin deleted this message");
   });
 });
 

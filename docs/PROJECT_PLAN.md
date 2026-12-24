@@ -497,6 +497,17 @@ Found by the user on a phone: on Discover every state tapped on the map became a
 | 90 | Chat on a phone: the keyboard shrinks the chat, the top bar stays | done | 2026-10-02 | **Done (2026-10-02).** Opening the keyboard no longer pushes the page up: the chat's top bar stays at the top, the composer sits just above the keyboard, and only the messages scroll (the newest stays in view, new ones too). Android: `interactive-widget=resizes-content` in the viewport tag (`client/index.html`), so the keyboard shrinks the page. iPhone Safari ignores that, so `hooks/useKeyboardSafeHeight.js` (used by `pages/Chat.jsx`) sizes the chat to the visible area (`visualViewport` → `--app-height`, the chat is `h-[var(--app-height,100dvh)]`) and keeps the page at the top; a pinch-zoom changes nothing, and other pages scroll as before. E2E `e2e-keyboard` (14, phone, with a stand-in visualViewport since a headless browser has no keyboard; 3 runs green): top bar, composer, newest message, a message from bobby while typing, no page scroll, zoom, closing the keyboard, leaving the page. 2 mutations caught (no hook: 5 failures, the composer behind the keyboard; no viewport tag: 1). Not verified on a real phone: check once on Android Chrome and iPhone Safari. |
 | 91 | Phase N regression | done | 2026-10-02 | **Done (2026-10-02).** Full regression: lint, client 88/88, build (the `--app-height` rule and the viewport tag are in the production files), server 566/566, all 79 browser suites green (77 + the new e2e-discoverback 11 and e2e-keyboard 14). Plan and blueprint updated. |
 
+### Phase O — own look, full chat features, better calls (planned 2026-12-24)
+
+Asked by the user: everything the big chat apps do, but a look of its own (not a copy of WhatsApp), teal kept, no yellow, red or blue as theme colours, mobile first, one step at a time.
+
+| # | Step | Status | Date | Notes |
+|---|---|---|---|---|
+| 92 | New logo, look, chat list and chat screen; message actions | done | 2026-12-24 | **Done (2026-12-24).** Logo: one kolam line round a dot (`components/Brand.jsx`, icons in `client/public`). Look: panels on a tinted desk (wide), a floating bar of places (phones), avatars with the logo's corner, solid teal own bubbles, "Seen" in words, title = filter, "online now" row; fonts Anek Latin/Devanagari; rules in `design-system/openchat/MASTER.md`. Server: reactions, edit (15 min), delete for everyone (2 days; group admins too; a note stays), delete for me, pin and archive (no pushes when archived). Client: reply, forward, jump to a quote, search in chat, drafts, several files at once, paste/drop, voice waveform and speed, swipe to reply, long press, double tap. Tested with two users, a group of three and an outsider, phone and desktop. |
+| 93 | Video and voice calls | todo | | Front/back camera switch that works on phones (stop the old camera first), also in group calls; mirror only the front camera; screen share; ringtone and vibration; keep the screen on; new full-screen phone layout. |
+| 94 | Settings, Discover, Profile, sheets | todo | | The new look; colour theme and wallpaper choice in Settings. |
+| 95 | Landing, login, register, offline page, share image | todo | | The new look and plainer text. |
+
 Status values: `todo` · `in progress` · `done` · `blocked (<reason>)`
 
 ## 10. Open questions & risks

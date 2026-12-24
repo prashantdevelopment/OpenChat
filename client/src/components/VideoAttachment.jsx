@@ -38,6 +38,7 @@ const VideoAttachment = ({ fileId, file, previewUrl, from, label, caption, child
 
   return (
     <div
+      data-media
       className="relative max-w-full overflow-hidden rounded-xl bg-neutral-900 text-white"
       style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}
     >

@@ -254,7 +254,7 @@ const SmallPicture = ({ area, topBar, place, onPlace, onSwap, label, children })
       onKeyDown={onKeyDown}
       style={place ? { left: place.x, top: place.y } : undefined}
       className={cn(
-        "absolute w-[34vw] max-w-40 cursor-grab touch-none bg-print p-1 pb-0 text-print-foreground shadow-lg select-none active:cursor-grabbing sm:w-44 sm:max-w-none",
+        "absolute w-[34vw] max-w-40 cursor-grab touch-none bg-card p-1 pb-0 text-card-foreground shadow-lg select-none active:cursor-grabbing sm:w-44 sm:max-w-none",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stage-foreground",
         !place && "right-3 bottom-3 rotate-2",
       )}

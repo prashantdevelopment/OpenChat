@@ -59,3 +59,28 @@ export const formatDuration = (seconds) => {
   const total = Math.round(seconds);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
+
+// A voice message's loudness over time as one digit (0-9) per bar, sent with it
+// so the chat can draw its shape before anything is downloaded. "" if this
+// browser can't read the recording.
+const PEAK_BARS = 40;
+export const voicePeaks = async (blob) => {
+  const Context = window.AudioContext ?? window.webkitAudioContext;
+  let context;
+  try {
+    context = new Context();
+    const samples = (await context.decodeAudioData(await blob.arrayBuffer())).getChannelData(0);
+    const size = Math.max(1, Math.floor(samples.length / PEAK_BARS));
+    const levels = Array.from({ length: PEAK_BARS }, (_, bar) => {
+      let sum = 0;
+      for (let i = bar * size; i < (bar + 1) * size; i += 1) sum += (samples[i] ?? 0) ** 2;
+      return Math.sqrt(sum / size);
+    });
+    const loudest = Math.max(...levels) || 1;
+    return levels.map((level) => Math.round((level / loudest) * 9)).join("");
+  } catch {
+    return "";
+  } finally {
+    context?.close().catch(() => {});
+  }
+};

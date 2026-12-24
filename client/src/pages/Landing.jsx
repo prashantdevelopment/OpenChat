@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Link, Navigate } from "react-router";
 import { CheckCheckIcon, FileIcon, LanguagesIcon, LockIcon, MapPinIcon, MicIcon, VideoIcon } from "lucide-react";
+import { Wordmark } from "../components/Brand.jsx";
 import { Button } from "@/components/ui/button";
 import ThemeToggle from "../components/ThemeToggle.jsx";
 import LandingPresence from "../components/LandingPresence.jsx";
@@ -41,12 +42,6 @@ const FEATURES = [
     text: "Fonts made for Devanagari and Latin, light and dark themes, and a layout that works on small phones too.",
   },
 ];
-
-const Wordmark = ({ className = "" }) => (
-  <Link to="/" className={`w-fit font-heading text-foreground no-underline ${className}`}>
-    Open<span className="text-brand italic">chat</span>
-  </Link>
-);
 
 // Smooth scrolling and a few scroll reveals (lib/landingMotion.js). Its file
 // (GSAP + Lenis) is downloaded only here, and not at all with reduced motion.
@@ -143,7 +138,7 @@ const Landing = () => {
 
       <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-5 md:h-18 md:px-9">
-          <Wordmark className="text-2xl md:text-[1.875rem]" />
+          <Wordmark className="text-2xl text-brand md:text-[1.875rem]" />
           <nav aria-label="Account" className="flex items-center gap-2">
             <Button render={<Link to="/login" />} variant="ghost" className="rounded-full px-4">
               Log in
@@ -223,7 +218,7 @@ const Landing = () => {
       <footer data-reveal="" className="mx-auto max-w-6xl px-5 pt-14 pb-10 md:px-9">
         <div data-reveal-item="" className="flex flex-col gap-8 border-b border-border pb-10 md:flex-row md:items-end md:justify-between">
           <div>
-            <Wordmark className="text-5xl md:text-6xl" />
+            <Wordmark className="text-5xl text-brand md:text-6xl" />
             <p className="mt-3 text-muted-foreground">End-to-end encrypted chat for India.</p>
           </div>
           <nav aria-label="Footer" className="flex gap-6">

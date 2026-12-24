@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { ArrowLeftIcon, PhoneIcon, VideoIcon } from "lucide-react";
+import { ArrowLeftIcon, PhoneIcon, SearchIcon, VideoIcon } from "lucide-react";
 import Avatar from "./Avatar.jsx";
 import GroupSheet from "./GroupSheet.jsx";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,10 @@ import { useGroupCall } from "../calls/GroupCallContext.js";
 
 // An open group chat's top bar, like the 1:1 one: back (on phones), the
 // group's initial and name, and one small line under it (how many members, or
-// who is writing), then voice and video call. Tapping the name opens the
+// who is typing), then voice and video call. Tapping the name opens the
 // group info. A call going on shows as a bar under it ("Join").
 // callDisabled: no calls now (offline, or in a call already).
-const GroupChatHeader = ({ group, currentUserId, nameOf, headingLevel: Heading = "h2", callDisabled, onMuteChange }) => {
+const GroupChatHeader = ({ group, currentUserId, nameOf, headingLevel: Heading = "h2", callDisabled, onSearch, onMuteChange }) => {
   const [infoOpen, setInfoOpen] = useState(false);
   const typing = useTypingPeople(group._id, currentUserId);
   const { activeCalls, call, joinGroupCall, watchGroupCall } = useGroupCall();
@@ -24,8 +24,8 @@ const GroupChatHeader = ({ group, currentUserId, nameOf, headingLevel: Heading =
   }, [group._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status = typing.length ? (
-    <span data-typing className="text-brand italic">
-      {typing.length === 1 ? `${nameOf(typing[0])} is writing…` : `${typing.length} people are writing…`}
+    <span data-typing className="font-medium text-brand">
+      {typing.length === 1 ? `${nameOf(typing[0])} is typing…` : `${typing.length} people are typing…`}
     </span>
   ) : (
     memberCount(group.members.length)
@@ -33,14 +33,14 @@ const GroupChatHeader = ({ group, currentUserId, nameOf, headingLevel: Heading =
 
   return (
     <>
-    <header className="flex h-15 shrink-0 items-center gap-1 border-b border-border px-2 md:h-17 md:gap-2 md:px-5">
-      <Button render={<Link to="/chat" />} variant="ghost" size="icon-lg" className="rounded-full md:hidden" aria-label="Back to conversations">
-        <ArrowLeftIcon aria-hidden="true" strokeWidth={1.4} />
+    <header className="flex shrink-0 items-center gap-0.5 px-1.5 pt-[calc(env(safe-area-inset-top)+0.375rem)] pb-1.5 md:h-18 md:gap-1 md:px-5 md:py-0">
+      <Button render={<Link to="/chat" />} variant="ghost" size="icon-lg" className="md:hidden" aria-label="Back to conversations">
+        <ArrowLeftIcon aria-hidden="true" />
       </Button>
-      <div className="relative flex min-h-[44px] min-w-0 flex-1 items-center gap-3 py-1 pr-2">
-        <Avatar name={group.name} className="size-9.5 bg-brand text-lg text-brand-foreground md:size-10.5" />
+      <div className="relative flex min-h-12 min-w-0 flex-1 items-center gap-3 pr-2">
+        <Avatar name={group.name} className="size-10" square />
         <span className="min-w-0">
-          <Heading className="font-heading text-[1.1875rem] leading-tight md:text-[1.375rem]">
+          <Heading className="font-sans text-[1.0625rem] leading-snug font-semibold tracking-normal [font-stretch:100%]">
             <button
               type="button"
               data-slot="contact-trigger"
@@ -51,26 +51,32 @@ const GroupChatHeader = ({ group, currentUserId, nameOf, headingLevel: Heading =
               {group.name}
             </button>
           </Heading>
-          <p data-status className="truncate text-xs leading-snug text-muted-foreground">
+          <p data-status className="truncate text-sm leading-snug text-muted-foreground">
             {status}
           </p>
         </span>
       </div>
-      <Button variant="ghost" size="icon-lg" className="rounded-full" aria-label={`Group voice call ${group.name}`} disabled={callDisabled || Boolean(ongoing)} onClick={() => joinGroupCall({ groupId: group._id, media: "audio" })}>
-        <PhoneIcon aria-hidden="true" strokeWidth={1.4} />
-      </Button>
-      <Button variant="ghost" size="icon-lg" className="rounded-full" aria-label={`Group video call ${group.name}`} disabled={callDisabled || Boolean(ongoing)} onClick={() => joinGroupCall({ groupId: group._id, media: "video" })}>
-        <VideoIcon aria-hidden="true" strokeWidth={1.4} />
+      {/* The two ways to call, in one piece. */}
+      <div className="flex shrink-0 rounded-full bg-muted">
+        <Button variant="ghost" size="icon-lg" aria-label={`Group voice call ${group.name}`} disabled={callDisabled || Boolean(ongoing)} onClick={() => joinGroupCall({ groupId: group._id, media: "audio" })}>
+          <PhoneIcon aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" size="icon-lg" aria-label={`Group video call ${group.name}`} disabled={callDisabled || Boolean(ongoing)} onClick={() => joinGroupCall({ groupId: group._id, media: "video" })}>
+          <VideoIcon aria-hidden="true" />
+        </Button>
+      </div>
+      <Button variant="ghost" size="icon-lg" aria-label="Search in chat" title="Search in chat" onClick={onSearch}>
+        <SearchIcon aria-hidden="true" />
       </Button>
       <GroupSheet open={infoOpen} onOpenChange={setInfoOpen} groupId={group._id} currentUserId={currentUserId} mutedUntil={group.mutedUntil} onMuteChange={onMuteChange} />
     </header>
     {ongoing && !inThisCall ? (
-      <div role="status" className="flex shrink-0 items-center gap-3 border-b border-border bg-brand/8 px-4 py-2 md:px-6">
+      <div role="status" className="flex shrink-0 items-center gap-3 bg-muted px-4 py-2 md:px-6">
         <span aria-hidden="true" className="size-2 shrink-0 animate-pulse rounded-full bg-brand motion-reduce:animate-none" />
         <p className="min-w-0 flex-1 truncate text-sm">
           {ongoing.media === "video" ? "Video call" : "Voice call"} in progress · {ongoing.participants.length} in it
         </p>
-        <Button className="min-h-[44px] shrink-0 rounded-full px-5 sm:h-8 sm:min-h-0" disabled={callDisabled} onClick={() => joinGroupCall({ groupId: group._id, media: ongoing.media })}>
+        <Button size="sm" disabled={callDisabled} onClick={() => joinGroupCall({ groupId: group._id, media: ongoing.media })}>
           Join
         </Button>
       </div>

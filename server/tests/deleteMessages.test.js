@@ -75,8 +75,13 @@ describe("delete for everyone: 1:1", () => {
         expect(await remove(a, chatId, second._id)).toEqual({ success: true });
         await settle();
 
-        expect(await Message.exists({ _id: second._id })).toBeNull();
-        expect((await history(bob, chatId)).map(readText)).toEqual(["first"]);
+        // Nothing of what it said is left, only that it was deleted.
+        const left = await Message.findById(second._id).lean();
+        expect(left).toMatchObject({ messageType: "deleted" });
+        for (const field of ["ciphertext", "iv", "attachment", "reactions"]) expect(left).not.toHaveProperty(field);
+        const [first, gone] = await history(bob, chatId);
+        expect(readText(first)).toBe("first");
+        expect(gone).toMatchObject({ messageType: "deleted", deletedBy: alice.id });
         for (const [socket, unread] of [[a, 0], [b, 1]]) {
             const [event] = eventsOf(socket, "messageDeleted");
             expect(event).toMatchObject({ conversationId: chatId, messageId: second._id, unreadCount: unread, lastMessage: { sender: alice.id } });
@@ -110,30 +115,18 @@ describe("delete for everyone: 1:1", () => {
         expect(await Message.exists({ _id: message._id })).not.toBeNull();
     });
 
-    it("only within 15 minutes", async () => {
+    it("only within two days", async () => {
         const a = await connectAs(alice);
-        const recent = await send(a, chatId, "14 minutes ago");
-        const old = await send(a, chatId, "16 minutes ago");
-        await minutesAgo(recent._id, 14);
-        await minutesAgo(old._id, 16);
+        const recent = await send(a, chatId, "47 hours ago");
+        const old = await send(a, chatId, "49 hours ago");
+        await minutesAgo(recent._id, 47 * 60);
+        await minutesAgo(old._id, 49 * 60);
         expect(await remove(a, chatId, old._id)).toMatchObject({ success: false, reason: "tooLate" });
         expect((await remove(a, chatId, recent._id)).success).toBe(true);
     });
 
-    it("not once bob has read it", async () => {
+    it("also after bob has read it", async () => {
         const [a, b] = [await connectAs(alice), await connectAs(bob)];
-        const message = await send(a, chatId, "read me");
-        await emit(b, "markRead", chatId);
-        expect(await remove(a, chatId, message._id)).toMatchObject({ success: false, reason: "seen" });
-        // A message after bob read the chat is unread again: it can go.
-        await settle(20);
-        const later = await send(a, chatId, "after");
-        expect((await remove(a, chatId, later._id)).success).toBe(true);
-    });
-
-    it("read receipts off: bob's read isn't shown to alice, so it doesn't stop her either (a delete can't tell her he read it)", async () => {
-        const [a, b] = [await connectAs(alice), await connectAs(bob)];
-        await api(bob).patch("/api/users/me", { readReceipts: false }).expect(200);
         const message = await send(a, chatId, "read me");
         await emit(b, "markRead", chatId);
         expect((await remove(a, chatId, message._id)).success).toBe(true);
@@ -205,15 +198,15 @@ describe("delete for everyone: groups", () => {
         expect((await remove(a, groupId, message._id)).success).toBe(true);
         await settle();
         for (const socket of [a, b, c]) expect(eventsOf(socket, "messageDeleted").at(-1)).toMatchObject({ conversationId: groupId, messageId: message._id, lastMessage: null, unreadCount: 0 });
-        expect(await Message.exists({ _id: message._id })).toBeNull();
+        expect((await Message.findById(message._id)).messageType).toBe("deleted");
     });
 
-    it("read by everyone: it stays", async () => {
+    it("an admin can delete a member's message; everyone sees who did it", async () => {
         const [a, b, c] = [await connectAs(alice), await connectAs(bob), await connectAs(carol)];
-        const message = await send(a, groupId, "hi all", { epoch: 1 });
-        await emit(b, "markRead", groupId);
-        await emit(c, "markRead", groupId);
-        expect(await remove(a, groupId, message._id)).toMatchObject({ success: false, reason: "seen" });
+        const message = await send(b, groupId, "bob's", { epoch: 1 });
+        expect((await remove(a, groupId, message._id)).success).toBe(true);
+        await settle();
+        expect(eventsOf(c, "messageDeleted").at(-1)).toMatchObject({ messageId: message._id, deletedBy: alice.id });
     });
 
     it("members can't delete each other's messages, and 'joined' lines stay", async () => {

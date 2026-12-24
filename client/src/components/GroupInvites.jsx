@@ -32,24 +32,24 @@ const Invite = ({ invite, onAnswered }) => {
   };
 
   return (
-    <li className="border-t border-border px-5 py-4 md:px-7">
-      <div className="flex gap-3">
-        <Avatar name={invite.group.name} className="bg-brand text-lg text-brand-foreground" />
+    <li className="px-4 py-2.5 md:px-5">
+      <div className="flex gap-3.5">
+        <Avatar name={invite.group.name} className="size-13" square />
         <div className="min-w-0 flex-1">
-          <p className="text-[0.9375rem] leading-snug">
-            <span className="font-medium">{from}</span> wants to add you to{" "}
-            <span className="font-heading text-[1.125rem] wrap-break-word">“{invite.group.name}”</span>. Join the group?
+          <p className="leading-snug">
+            <span className="font-semibold">{from}</span> wants to add you to{" "}
+            <span className="font-semibold wrap-break-word">{invite.group.name}</span>. Join the group?
           </p>
-          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+          <p className="mt-0.5 text-sm text-muted-foreground">
             {memberCount(invite.group.memberCount)} · open until {expiryDate(invite.expiresAt)}
           </p>
         </div>
       </div>
-      <div className="mt-3 flex gap-2 pl-13">
-        <Button className="min-h-[44px] rounded-full px-5 sm:h-9 sm:min-h-0" loading={busy === "accept"} disabled={busy !== null} onClick={() => respond(true)}>
+      <div className="mt-2.5 flex gap-2 pl-16.5">
+        <Button className="h-11 px-5 sm:h-9" loading={busy === "accept"} disabled={busy !== null} onClick={() => respond(true)}>
           Accept
         </Button>
-        <Button variant="outline" className="min-h-[44px] rounded-full px-5 sm:h-9 sm:min-h-0" loading={busy === "decline"} disabled={busy !== null} onClick={() => respond(false)}>
+        <Button variant="secondary" className="h-11 px-5 sm:h-9" loading={busy === "decline"} disabled={busy !== null} onClick={() => respond(false)}>
           Deny
         </Button>
       </div>
@@ -62,8 +62,8 @@ const GroupInvites = ({ invites, onAnswered }) => {
   if (invites.length === 0) return null;
   return (
     <section aria-labelledby="group-invites-heading">
-      <h2 id="group-invites-heading" className="px-5 pb-2 font-mono text-[11px] tracking-[0.16em] text-brand uppercase md:px-7">
-        Group invites · {invites.length}
+      <h2 id="group-invites-heading" className="px-4 pt-2 font-sans text-sm font-semibold tracking-normal text-muted-foreground md:px-5">
+        Group invites
       </h2>
       <ul>
         {invites.map((invite) => (

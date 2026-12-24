@@ -35,6 +35,67 @@ const setMute = async (conversationId, userId, duration) => {
     return until;
 };
 
+// Pin a chat to the top, or put it in "Archived" (only for me). An archived
+// chat isn't pinned any more, and the other way round.
+export const chatFlagEvents = new EventEmitter();
+const MAX_PINNED = 3;
+const flagsFor = (conversation, userId) => ({
+    pinnedAt: conversation.pinnedAt?.get(String(userId)) ?? null,
+    archivedAt: conversation.archivedAt?.get(String(userId)) ?? null
+});
+
+const setChatFlag = async (conversationId, userId, flag, on) => {
+    if (typeof on !== "boolean") {
+        throw new AppError("on must be true or false", 400);
+    }
+    const conversation = await getChatForMember(conversationId, userId);
+    if (flag === "pinnedAt" && on) {
+        const pinned = await Conversation.countDocuments({ participants: userId, _id: { $ne: conversation._id }, [`pinnedAt.${userId}`]: { $exists: true } });
+        if (pinned >= MAX_PINNED) throw new AppError(`You can pin up to ${MAX_PINNED} chats`, 400);
+    }
+    const other = flag === "pinnedAt" ? "archivedAt" : "pinnedAt";
+    const updated = await Conversation.findOneAndUpdate(
+        { _id: conversation._id },
+        on
+            ? { $set: { [`${flag}.${userId}`]: new Date() }, $unset: { [`${other}.${userId}`]: "" } }
+            : { $unset: { [`${flag}.${userId}`]: "" } },
+        { returnDocument: "after" }
+    );
+    const flags = flagsFor(updated, userId);
+    chatFlagEvents.emit("changed", { userId: String(userId), conversationId: String(conversation._id), ...flags });
+    return flags;
+};
+
+// The newest message left for one person, as the chat list keeps it.
+const toPreview = (message) => message && {
+    ciphertext: message.ciphertext, iv: message.iv, sender: message.sender, messageType: message.messageType,
+    ...(message.epoch !== undefined ? { epoch: message.epoch } : {})
+};
+const NO_PREVIEW = { $in: ["system", "deleted"] };
+const newestFor = async (conversation, userId) => {
+    const joinedAt = conversation.joinedAt?.get(String(userId));
+    return toPreview(await Message.findOne({
+        conversationId: conversation._id,
+        messageType: { $not: NO_PREVIEW },
+        hiddenFor: { $ne: userId },
+        ...(joinedAt ? { createdAt: { $gte: joinedAt } } : {})
+    }).sort({ createdAt: -1, _id: -1 })) ?? null;
+};
+
+// Chats whose newest message this person deleted for themselves show the one
+// before it: Map(conversation id -> preview). Usually empty.
+const hiddenPreviews = async (conversations, userId) => {
+    const recent = conversations.filter((conversation) => conversation.lastMessageAt);
+    if (recent.length === 0) return new Map();
+    const hidden = await Message.find({
+        $or: recent.map((conversation) => ({ conversationId: conversation._id, createdAt: conversation.lastMessageAt })),
+        hiddenFor: userId
+    }).select("conversationId").lean();
+    const ids = new Set(hidden.map((message) => String(message.conversationId)));
+    return new Map(await Promise.all(recent.filter((conversation) => ids.has(String(conversation._id)))
+        .map(async (conversation) => [String(conversation._id), await newestFor(conversation, userId)])));
+};
+
 // Everything here is about 1:1 chats. Groups (group.service.js) stay out of
 // these paths (messages, uploads, calls, the chat list, presence) until they
 // get their own encryption and screens (steps 68-69): chats from before groups
@@ -141,7 +202,7 @@ const unreadFilter = (conversation, userId) => {
     return {
         conversationId: conversation._id,
         sender: { $ne: new mongoose.Types.ObjectId(userId) },
-        messageType: { $ne: "system" },
+        messageType: { $not: NO_PREVIEW },
         ...(lastRead ? { createdAt: { $gt: lastRead } } : {})
     };
 };
@@ -173,6 +234,7 @@ const getUserConversations = async (userId) => {
         { $group: { _id: "$conversationId", count: { $sum: 1 } } }
     ]);
     const unreadById = new Map(counts.map((c) => [c._id.toString(), c.count]));
+    const previews = await hiddenPreviews(conversations, userId);
 
     // toJSON() applies the model's privacy rules (no raw lastReadAt/lastDeliveredAt).
     return conversations.map((conversation) => {
@@ -188,7 +250,9 @@ const getUserConversations = async (userId) => {
             // Only the blocker learns about the block (the blocked person is never told).
             blockedByMe: otherIds.some((id) => blockedByMe.has(id)),
             receipts: receiptsFor(conversation, userId),
+            ...(previews.has(String(conversation._id)) ? { lastMessage: previews.get(String(conversation._id)) } : {}),
             mutedUntil: mutedUntilFor(conversation, userId),
+            ...flagsFor(conversation, userId),
             unreadCount: unreadById.get(conversation._id.toString()) ?? 0
         };
     });
@@ -234,16 +298,6 @@ const groupReceiptsFor = (conversation, userId, people) => {
 // Whether the participants of a (not populated) conversation share read receipts.
 const readReceiptsShared = async (conversation) =>
     shareReadReceipts(await User.find({ _id: { $in: conversation.participants } }).select("readReceipts"));
-
-// Up to when userId's messages show as read to them (the "Seen" ticks), in a
-// 1:1 chat or a group; null if nothing does. Only what the ticks show, never
-// more: the read-receipt setting applies.
-const seenUpTo = async (conversation, userId) => {
-    const people = await User.find({ _id: { $in: conversation.participants } }).select("readReceipts").lean();
-    if (conversation.type === "group") return groupReceiptsFor(conversation, userId, people).readAt;
-    if (!shareReadReceipts(people)) return null;
-    return conversation.lastReadAt?.get(otherParticipant(conversation, userId)) ?? null;
-};
 
 // Everyone who shares a conversation with the user: they are told when the
 // user comes online or goes offline.
@@ -308,6 +362,11 @@ export {
     isMuted,
     mutedUntilFor,
     setMute,
+    setChatFlag,
+    flagsFor,
+    hiddenPreviews,
+    newestFor,
+    toPreview,
     getChatForMember,
     groupReceiptsFor,
     createOrGetConversation,
@@ -318,7 +377,6 @@ export {
     markConversationDelivered,
     markAllDelivered,
     readReceiptsShared,
-    seenUpTo,
     getContactIds,
     otherParticipant,
     findConversationBetween

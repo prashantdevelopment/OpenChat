@@ -31,21 +31,24 @@ const safeType = (kind, mime) => {
   return "application/octet-stream";
 };
 
-// Downloads and decrypts one attachment; resolves to an object URL.
+// Downloads and decrypts one attachment: a Blob of a type that is safe to show.
+export const downloadDecrypted = async (fileId, file, kind, onProgress) => {
+  const res = await api.get(`/uploads/${fileId}`, {
+    responseType: "arraybuffer",
+    onDownloadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),
+  });
+  return new Blob([await decryptFile(res.data, file)], { type: safeType(kind, file.mime) });
+};
+
+// The same as an object URL, to show or play it.
 // onProgress(0..1) reports the download of the first request for this file.
 export const loadDecrypted = (fileId, file, kind, onProgress) => {
   if (!fileUrls.has(fileId)) {
-    const url = api
-      .get(`/uploads/${fileId}`, {
-        responseType: "arraybuffer",
-        onDownloadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),
-      })
-      .then((res) => decryptFile(res.data, file))
-      .then((bytes) => {
-        const objectUrl = URL.createObjectURL(new Blob([bytes], { type: safeType(kind, file.mime) }));
-        readyUrls.set(fileId, objectUrl);
-        return objectUrl;
-      });
+    const url = downloadDecrypted(fileId, file, kind, onProgress).then((blob) => {
+      const objectUrl = URL.createObjectURL(blob);
+      readyUrls.set(fileId, objectUrl);
+      return objectUrl;
+    });
     url.catch(() => fileUrls.delete(fileId)); // so "Try again" downloads again
     fileUrls.set(fileId, url);
   }

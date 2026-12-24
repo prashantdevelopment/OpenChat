@@ -5,13 +5,13 @@ import { sessionEndsAt, sessionEvents } from "./session.js";
 import { createMessagePush } from "./services/messagePush.service.js";
 import socketAuthMiddleware from "./middleware/socket-auth.middleware.js";
 import AppError from "./utils/AppError.js";
-import { countUnread, findConversationBetween, getChatForMember, getContactIds, groupReceiptsFor, markAllDelivered, markConversationDelivered, markConversationRead, muteEvents, otherParticipant, readReceiptsShared } from "./services/conversation.service.js";
+import { chatFlagEvents, countUnread, findConversationBetween, getChatForMember, getContactIds, groupReceiptsFor, markAllDelivered, markConversationDelivered, markConversationRead, muteEvents, otherParticipant, readReceiptsShared } from "./services/conversation.service.js";
 import Conversation from "./models/conversation.model.js";
 import { blockEvents, hasBlocked, isBlockedBetween } from "./services/block.service.js";
 import User from "./models/user.model.js";
 import { isOnline, socketClosed, socketOpened } from "./presence.js";
 import { markOffline, markOnline, statePresenceSnapshot } from "./statePresence.js";
-import { createMessage, deleteMessage } from "./services/message.service.js";
+import { createMessage, deleteMessage, editMessage, hideMessage, setReaction } from "./services/message.service.js";
 import registerCallHandlers from "./calls.js";
 import { createRingingCalls } from "./services/ringingCalls.service.js";
 import registerGroupEvents from "./groupSockets.js";
@@ -31,6 +31,9 @@ const SESSION_CHECK_MS = 60 * 60 * 1000;
 const EVENT_LIMITS = {
     sendMessage: { windowMs: 10_000, max: 30 },
     deleteMessage: { windowMs: 10_000, max: 30 },
+    editMessage: { windowMs: 10_000, max: 20 },
+    hideMessage: { windowMs: 10_000, max: 30 },
+    reactMessage: { windowMs: 10_000, max: 30 },
     typing: { windowMs: 10_000, max: 20 },
     markRead: { windowMs: 10_000, max: 60 },
     markDelivered: { windowMs: 10_000, max: 60 },
@@ -102,6 +105,9 @@ const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceI
     // Muted or unmuted in one tab: the others know (no alerts for it).
     const onMuteChanged = ({ userId, conversationId, mutedUntil }) => io.to(userRoom(userId)).emit("muteChanged", { conversationId, mutedUntil });
     muteEvents.on("changed", onMuteChanged);
+    // Pinned or archived in one tab: my other tabs follow.
+    const onChatFlags = ({ userId, ...flags }) => io.to(userRoom(userId)).emit("chatFlagsChanged", flags);
+    chatFlagEvents.on("changed", onChatFlags);
     const onLeftGroup = ({ group, userId }) => groupCalls.leftGroup(group._id, userId);
     groupEvents.on("left", onLeftGroup);
     const onGroupDeleted = ({ group }) => groupCalls.endCall(group._id);
@@ -178,6 +184,7 @@ const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceI
         groupEvents.off("left", onLeftGroup);
         groupEvents.off("deleted", onGroupDeleted);
         muteEvents.off("changed", onMuteChanged);
+        chatFlagEvents.off("changed", onChatFlags);
     });
 
     // Online counts per state, to the pages that watch them (Discover).
@@ -375,6 +382,7 @@ const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceI
                     io.to(userRoom(participantId)).emit("messageDeleted", {
                         conversationId: conversation._id,
                         messageId: message._id,
+                        deletedBy: socket.userId,
                         lastMessage: conversation.lastMessage,
                         lastMessageAt: conversation.lastMessageAt,
                         unreadCount: unreadCounts[i]
@@ -386,7 +394,41 @@ const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceI
             }
         };
 
-        // Sends and deletes share the queue: a delete right after a send
+        // "Delete for me": only my own tabs hear about it.
+        const handleHideMessage = async (data, ack) => {
+            try {
+                const { conversation, lastMessage } = await hideMessage(data?.conversationId, data?.messageId, socket.userId);
+                io.to(userRoom(socket.userId)).emit("messageHidden", { conversationId: conversation._id, messageId: data.messageId, lastMessage });
+                if (typeof ack === "function") ack({ success: true });
+            } catch (err) {
+                replyWithError(err, ack);
+            }
+        };
+
+        // An edited message: to every tab of the participants (open chats and
+        // chat lists). Not a new message: no unread count, alert or push.
+        const handleEditMessage = async (data, ack) => {
+            try {
+                const { conversation, message } = await editMessage(data?.conversationId, data?.messageId, socket.userId, data);
+                const isNewest = conversation.lastMessageAt?.getTime() === message.createdAt.getTime();
+                conversation.participants.forEach((participantId) => {
+                    io.to(userRoom(participantId)).emit("messageEdited", {
+                        conversationId: conversation._id,
+                        messageId: message._id,
+                        ciphertext: message.ciphertext,
+                        iv: message.iv,
+                        epoch: message.epoch,
+                        editedAt: message.editedAt,
+                        ...(isNewest ? { lastMessage: conversation.lastMessage } : {})
+                    });
+                });
+                if (typeof ack === "function") ack({ success: true });
+            } catch (err) {
+                replyWithError(err, ack);
+            }
+        };
+
+        // Sends, edits and deletes share the queue: one right after a send
         // always comes after it.
         let sendQueue = Promise.resolve();
         socket.on("sendMessage", (data, ack) => {
@@ -394,6 +436,29 @@ const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceI
         });
         socket.on("deleteMessage", (data, ack) => {
             sendQueue = sendQueue.then(() => handleDeleteMessage(data, ack));
+        });
+        socket.on("hideMessage", (data, ack) => {
+            sendQueue = sendQueue.then(() => handleHideMessage(data, ack));
+        });
+        socket.on("editMessage", (data, ack) => {
+            sendQueue = sendQueue.then(() => handleEditMessage(data, ack));
+        });
+
+        // An emoji reaction set or taken back (data.reaction: null). Only the
+        // people who have the chat open are told: it isn't a new message, so
+        // no unread count, no alert and no push.
+        socket.on("reactMessage", async (data, ack) => {
+            try {
+                const { conversation, message } = await setReaction(data?.conversationId, data?.messageId, socket.userId, data?.reaction);
+                io.to(conversation._id.toString()).emit("messageReactions", {
+                    conversationId: conversation._id,
+                    messageId: message._id,
+                    reactions: message.reactions
+                });
+                if (typeof ack === "function") ack({ success: true });
+            } catch (err) {
+                replyWithError(err, ack);
+            }
         });
 
         // The user has seen everything in this conversation. All of their tabs

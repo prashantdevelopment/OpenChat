@@ -1,4 +1,4 @@
-import { createOrGetConversation, getUserConversations, setMute } from "../services/conversation.service.js";
+import { createOrGetConversation, getUserConversations, setChatFlag, setMute } from "../services/conversation.service.js";
 
 
 const createOrGetConversationController = async (req, res) => {
@@ -38,7 +38,17 @@ const muteController = async (req, res) => {
     res.status(200).json({ success: true, mutedUntil });
 }
 
+// Pin to the top / archive this chat, only for me: { on: true | false }.
+const flagController = (flag) => async (req, res) => {
+    const flags = await setChatFlag(req.params.conversationId, req.user.userId, flag, req.body?.on);
+    res.status(200).json({ success: true, ...flags });
+}
+const pinController = flagController("pinnedAt");
+const archiveController = flagController("archivedAt");
+
 export {
+    archiveController,
+    pinController,
     createOrGetConversationController,
     getUserConversationsController,
     muteController

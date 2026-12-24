@@ -1,8 +1,45 @@
 import { formatDuration } from "./attachments.js";
 
-// What a message holds once decrypted. Text messages: the text itself.
-// Photo, video, voice and file messages: JSON with the caption and the file's key
-// and details ({ caption, file: { key, iv, mime, name, size, width, height, duration } }).
+// What a message holds once decrypted.
+// - A plain text message: the text itself.
+// - A text that answers another message or was forwarded: TEXT_MARK + JSON
+//   ({ text, replyTo, forwarded }). The mark starts with a control character
+//   nobody types, so ordinary text is never mistaken for it.
+// - Photo, video, voice and file messages: JSON with the caption and the file's
+//   key and details ({ caption, file: { key, iv, mime, name, size, width,
+//   height, duration, peaks }, replyTo, forwarded }).
+// All of it is inside the ciphertext: the server doesn't know what is a reply.
+const TEXT_MARK = "\u0001oc1:";
+const QUOTE_LENGTH = 120;
+const KINDS = ["text", "image", "video", "audio", "file"];
+
+// The message being answered: { id, sender, kind, text } (a short extract, so
+// the quote can be shown even if the original isn't loaded).
+const parseReplyTo = (value) => {
+  if (typeof value?.id !== "string" || typeof value.sender !== "string") return null;
+  return {
+    id: value.id,
+    sender: value.sender,
+    kind: KINDS.includes(value.kind) ? value.kind : "text",
+    text: typeof value.text === "string" ? value.text.slice(0, QUOTE_LENGTH) : "",
+  };
+};
+
+export const encodeText = (text, { replyTo, forwarded } = {}) =>
+  replyTo || forwarded ? TEXT_MARK + JSON.stringify({ text, ...(replyTo ? { replyTo } : {}), ...(forwarded ? { forwarded: true } : {}) }) : text;
+
+export const parseText = (raw) => {
+  if (raw?.startsWith(TEXT_MARK)) {
+    try {
+      const content = JSON.parse(raw.slice(TEXT_MARK.length));
+      if (typeof content?.text === "string") return { text: content.text, replyTo: parseReplyTo(content.replyTo), forwarded: content.forwarded === true };
+    } catch {
+      // Not ours after all: shown as it is.
+    }
+  }
+  return { text: raw, replyTo: null, forwarded: false };
+};
+
 export const parseAttachmentContent = (text) => {
   try {
     const content = JSON.parse(text);
@@ -10,6 +47,8 @@ export const parseAttachmentContent = (text) => {
     if (typeof file?.key !== "string" || typeof file?.iv !== "string") return null;
     return {
       caption: typeof content.caption === "string" ? content.caption : "",
+      replyTo: parseReplyTo(content.replyTo),
+      forwarded: content.forwarded === true,
       file: {
         key: file.key,
         iv: file.iv,
@@ -19,11 +58,21 @@ export const parseAttachmentContent = (text) => {
         width: Number(file.width) || 0,
         height: Number(file.height) || 0,
         duration: Number(file.duration) || 0,
+        // A voice message's loudness over time, one digit (0-9) per bar.
+        peaks: typeof file.peaks === "string" && /^\d{8,64}$/.test(file.peaks) ? file.peaks : "",
       },
     };
   } catch {
     return null;
   }
+};
+
+// What a reply to this (decrypted) message quotes.
+export const quoteOf = (message, raw) => {
+  const kind = KINDS.includes(message.messageType) ? message.messageType : "text";
+  const content = kind === "text" ? parseText(raw).text : describeMessage(kind, raw);
+  // By characters, not UTF-16 units: an emoji is never cut in half.
+  return { id: message._id, sender: message.sender, kind, text: [...content].slice(0, 100).join("").slice(0, QUOTE_LENGTH) };
 };
 
 // Call records (messageType "call", saved by the caller when a call ends):
@@ -64,10 +113,17 @@ export const describeMessage = (messageType, text, { isMine = false } = {}) => {
     const call = parseCallContent(text);
     return call ? describeCall(call, isMine).text : "Call";
   }
+  if (messageType === "text" || !LABELS[messageType]) return parseText(text).text;
   const label = LABELS[messageType];
-  if (!label) return text;
   const content = parseAttachmentContent(text);
   if (messageType === "audio") return content?.file.duration ? `${label} (${formatDuration(content.file.duration)})` : label;
   const detail = messageType === "file" ? content?.file.name || content?.caption : content?.caption;
   return detail ? `${label}: ${detail}` : label;
+};
+
+// What stays in place of a message deleted for everyone. deletedBy: an admin
+// removed someone else's message.
+export const deletedText = ({ sender, deletedBy }, myId) => {
+  if ((deletedBy ?? sender) === myId) return "You deleted this message";
+  return deletedBy && deletedBy !== sender ? "An admin deleted this message" : "This message was deleted";
 };

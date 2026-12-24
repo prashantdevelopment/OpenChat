@@ -6,7 +6,7 @@ import { useAuth } from "../auth/AuthContext.js";
 import { computeSafetyNumber } from "../crypto/safetyNumber.js";
 import { INDIAN_STATES } from "../../../shared/indian-states.js";
 import ViewableAvatar from "../components/PhotoViewer.jsx";
-import Masthead from "../components/Masthead.jsx";
+import AppFrame from "../components/AppFrame.jsx";
 import PageMeta from "../components/PageMeta.jsx";
 import PersonActions from "../components/PersonActions.jsx";
 import { Button } from "@/components/ui/button";
@@ -70,10 +70,9 @@ const Profile = () => {
   const place = stateName(user?.state);
 
   return (
-    <div className="min-h-dvh bg-background">
+    <AppFrame>
       {/* "Riya Nair (@riya_k)"; just the username when there is no other name. */}
       <PageMeta title={state.status !== "ready" ? "Profile" : user.name && user.name !== user.username ? `${user.name} (${handle(user)})` : user.username} noindex />
-      <Masthead />
       <main id="main" className="mx-auto max-w-3xl px-5 py-10 md:px-10 md:py-16">
         <p className="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">Profile</p>
         {state.status === "loading" ? (
@@ -153,7 +152,7 @@ const Profile = () => {
           </article>
         )}
       </main>
-    </div>
+    </AppFrame>
   );
 };
 

@@ -111,6 +111,11 @@ const conversationSchema = new mongoose.Schema({
         default: undefined
     },
 
+    // Kept at the top of the list / put away in "Archived" by each person:
+    // { "<userId>": Date }. Nobody else is told.
+    pinnedAt: { type: Map, of: Date, default: undefined },
+    archivedAt: { type: Map, of: Date, default: undefined },
+
 },
     {
         timestamps: true,
@@ -122,6 +127,8 @@ const conversationSchema = new mongoose.Schema({
                 delete ret.lastReadAt;
                 delete ret.lastDeliveredAt;
                 delete ret.mutedUntil;
+                delete ret.pinnedAt;
+                delete ret.archivedAt;
                 return ret;
             }
         }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { ArrowLeftIcon, BellIcon, BellOffIcon, EllipsisVerticalIcon, PhoneIcon, ShieldCheckIcon, UserRoundIcon, VideoIcon } from "lucide-react";
+import { ArrowLeftIcon, BellIcon, BellOffIcon, EllipsisVerticalIcon, PhoneIcon, SearchIcon, ShieldCheckIcon, UserRoundIcon, VideoIcon } from "lucide-react";
 import Avatar from "./Avatar.jsx";
 import SafetyNumber from "./SafetyNumber.jsx";
 import ContactSheet from "./ContactSheet.jsx";
@@ -14,11 +14,12 @@ import { displayName, handle } from "../lib/people.js";
 
 // The open chat's top bar, one slim row like WhatsApp or Instagram: back (on
 // phones), the person's photo and name with one small line under it
-// (@username · online / last seen, or "writing…"), voice call, video call
+// (online, last seen, or "typing…"), voice call, video call
 // and a menu (contact info, safety number). Tapping the name opens the
 // contact info sheet.
+// onSearch opens the search bar over the messages.
 // mutedUntil / onMuteChange: this chat's notifications (MuteDialog).
-const ChatHeader = ({ peer, currentUser, conversationId, conversationKey, photos, blocked, onBlockedChange, headingLevel: Heading = "h2", callDisabled, onCall, mutedUntil, onMuteChange }) => {
+const ChatHeader = ({ peer, currentUser, conversationId, conversationKey, photos, blocked, onBlockedChange, headingLevel: Heading = "h2", callDisabled, onCall, onSearch, mutedUntil, onMuteChange }) => {
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [muteOpen, setMuteOpen] = useState(false);
   const muted = isMutedNow(mutedUntil);
@@ -27,28 +28,28 @@ const ChatHeader = ({ peer, currentUser, conversationId, conversationKey, photos
   const name = displayName(peer);
 
   const status = isTyping ? (
-    <span data-typing className="text-brand italic">
-      writing…
+    <span data-typing className="font-medium text-brand">
+      typing…
     </span>
   ) : peer?.online ? (
-    <span className="text-success">online</span>
+    "Online"
   ) : peer?.lastSeen ? (
     formatLastSeen(peer.lastSeen)
   ) : null;
 
   return (
-    <header className="flex h-15 shrink-0 items-center gap-1 border-b border-border px-2 md:h-17 md:gap-2 md:px-5">
-      <Button render={<Link to="/chat" />} variant="ghost" size="icon-lg" className="rounded-full md:hidden" aria-label="Back to conversations">
-        <ArrowLeftIcon aria-hidden="true" strokeWidth={1.4} />
+    <header className="flex shrink-0 items-center gap-0.5 px-1.5 pt-[calc(env(safe-area-inset-top)+0.375rem)] pb-1.5 md:h-18 md:gap-1 md:px-5 md:py-0">
+      <Button render={<Link to="/chat" />} variant="ghost" size="icon-lg" className="md:hidden" aria-label="Back to conversations">
+        <ArrowLeftIcon aria-hidden="true" />
       </Button>
 
       {peer ? (
         // The name is a button inside the heading; its ::after stretches over
         // the photo and the status line, so the whole block opens the sheet.
-        <div className="relative flex min-h-[44px] min-w-0 flex-1 items-center gap-3 py-1 pr-2">
-          <Avatar name={name} avatarId={peer.avatar} className="size-9.5 bg-brand text-lg text-brand-foreground md:size-10.5" />
+        <div className="relative flex min-h-12 min-w-0 flex-1 items-center gap-3 pr-2">
+          <Avatar name={name} avatarId={peer.avatar} className="size-10" online={peer.online} />
           <span className="min-w-0">
-            <Heading className="font-heading text-[1.1875rem] leading-tight md:text-[1.375rem]">
+            <Heading className="font-sans text-[1.0625rem] leading-snug font-semibold tracking-normal [font-stretch:100%]">
               <button
                 type="button"
                 data-slot="contact-trigger"
@@ -59,10 +60,8 @@ const ChatHeader = ({ peer, currentUser, conversationId, conversationKey, photos
                 {name}
               </button>
             </Heading>
-            <p data-status className="truncate text-xs leading-snug text-muted-foreground">
-              {handle(peer)}
-              {status ? <span aria-hidden="true"> · </span> : null}
-              {status}
+            <p data-status className="truncate text-sm leading-snug text-muted-foreground">
+              {status ?? handle(peer)}
             </p>
           </span>
         </div>
@@ -70,29 +69,36 @@ const ChatHeader = ({ peer, currentUser, conversationId, conversationKey, photos
         <Heading className="min-w-0 flex-1 truncate px-2 font-heading text-[1.1875rem] md:text-[1.375rem]">Conversation</Heading>
       )}
 
-      <Button variant="ghost" size="icon-lg" className="rounded-full" aria-label={`Voice call ${name}`.trim()} disabled={callDisabled} onClick={() => onCall("audio")}>
-        <PhoneIcon aria-hidden="true" strokeWidth={1.4} />
-      </Button>
-      <Button variant="ghost" size="icon-lg" className="rounded-full" aria-label={`Video call ${name}`.trim()} disabled={callDisabled} onClick={() => onCall("video")}>
-        <VideoIcon aria-hidden="true" strokeWidth={1.4} />
-      </Button>
+      {/* The two ways to call, in one piece. */}
+      <div className="flex shrink-0 rounded-full bg-muted">
+        <Button variant="ghost" size="icon-lg" aria-label={`Voice call ${name}`.trim()} disabled={callDisabled} onClick={() => onCall("audio")}>
+          <PhoneIcon aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" size="icon-lg" aria-label={`Video call ${name}`.trim()} disabled={callDisabled} onClick={() => onCall("video")}>
+          <VideoIcon aria-hidden="true" />
+        </Button>
+      </div>
       {peer ? (
         <Menu>
-          <MenuTrigger render={<Button variant="ghost" size="icon-lg" className="rounded-full" aria-label="More options" />}>
-            <EllipsisVerticalIcon aria-hidden="true" strokeWidth={1.4} />
+          <MenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="More options" />}>
+            <EllipsisVerticalIcon aria-hidden="true" />
           </MenuTrigger>
           <MenuPopup>
             <MenuItem onClick={() => setContactOpen(true)}>
-              <UserRoundIcon aria-hidden="true" strokeWidth={1.5} />
+              <UserRoundIcon aria-hidden="true" />
               Contact info
             </MenuItem>
+            <MenuItem onClick={onSearch}>
+              <SearchIcon aria-hidden="true" />
+              Search in chat
+            </MenuItem>
             <MenuItem onClick={() => setMuteOpen(true)}>
-              {muted ? <BellIcon aria-hidden="true" strokeWidth={1.5} /> : <BellOffIcon aria-hidden="true" strokeWidth={1.5} />}
+              {muted ? <BellIcon aria-hidden="true" /> : <BellOffIcon aria-hidden="true" />}
               {muted ? "Unmute notifications" : "Mute notifications"}
             </MenuItem>
             {peer.publicKey ? (
               <MenuItem onClick={() => setSafetyOpen(true)}>
-                <ShieldCheckIcon aria-hidden="true" strokeWidth={1.5} />
+                <ShieldCheckIcon aria-hidden="true" />
                 Safety number
               </MenuItem>
             ) : null}

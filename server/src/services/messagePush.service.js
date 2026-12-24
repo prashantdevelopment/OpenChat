@@ -1,6 +1,6 @@
 import User from "../models/user.model.js";
 import Conversation from "../models/conversation.model.js";
-import { isMuted } from "./conversation.service.js";
+import { flagsFor, isMuted } from "./conversation.service.js";
 import { sendPush } from "./push.service.js";
 
 // Push for a new message (step 64; groups and muting: step 72): to each other participant who isn't
@@ -10,6 +10,9 @@ import { sendPush } from "./push.service.js";
 // the server can't read it. One notification per chat (same tag and topic, a
 // newer replaces it), and at most one per chat every few seconds: a burst of
 // messages ends in one notification ("3 new messages").
+
+// Muted or archived by them: no notification.
+const isQuiet = (chat, userId) => isMuted(chat, userId) || Boolean(flagsFor(chat, userId).archivedAt);
 
 const KINDS = { image: "Photo", video: "Video", audio: "Voice message", file: "File" };
 const bodyFor = (messageType, unread) => (unread > 1 ? `${unread} new messages` : KINDS[messageType] ?? "New message");
@@ -24,11 +27,11 @@ export const createMessagePush = ({ hasVisibleApp, throttleMs = 10_000 }) => {
         const [sender, recipient, chat] = await Promise.all([
             User.findById(senderId).select("name username").lean(),
             User.findById(recipientId).select("pushShowSender").lean(),
-            Conversation.findById(conversationId).select("type name mutedUntil"),
+            Conversation.findById(conversationId).select("type name mutedUntil archivedAt"),
         ]);
         if (!sender || !recipient || !chat) return;
-        // Muted meanwhile (the push waited for the end of a burst).
-        if (isMuted(chat, recipientId)) return;
+        // Muted or archived meanwhile (the push waited for the end of a burst).
+        if (isQuiet(chat, recipientId)) return;
         const showSender = recipient.pushShowSender !== false;
         const senderName = sender.name || sender.username;
         const kind = bodyFor(messageType, unread);
@@ -57,7 +60,7 @@ export const createMessagePush = ({ hasVisibleApp, throttleMs = 10_000 }) => {
         conversation.participants.forEach(async (participant, i) => {
             const recipientId = String(participant);
             if (recipientId === senderId) return;
-            if (isMuted(conversation, recipientId)) return; // muted by them
+            if (isQuiet(conversation, recipientId)) return;
             // Seen on screen as it arrived: never pushed, not even later
             // (leaving the app a moment after must not bring it up again).
             if (await hasVisibleApp(recipientId).catch(() => false)) return;

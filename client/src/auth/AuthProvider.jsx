@@ -5,6 +5,7 @@ import socket from "../socket/socket.js";
 import { unlockPrivateKey } from "../crypto/keys.js";
 import { unlockWithPasskey as openWithPasskey } from "../crypto/passkeys.js";
 import { clearKeys, loadKey, saveKey } from "../crypto/keyStore.js";
+import { clearDrafts } from "../lib/drafts.js";
 import { unsubscribeFromPush } from "../lib/push.js";
 import { AuthContext } from "./AuthContext.js";
 import { Spinner } from "@/components/ui/spinner";
@@ -149,6 +150,7 @@ const AuthProvider = ({ children }) => {
       return;
     }
     // The next person on this browser must not find this user's key.
+    clearDrafts();
     await clearKeys().catch((error) => console.error("Could not clear the stored key:", error));
     // Go to /login directly, so the next person to log in on this browser
     // doesn't get sent back to the previous user's conversation.

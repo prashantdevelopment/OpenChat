@@ -9,6 +9,9 @@ export const receiptStatus = (message, receipts) => {
   return "sent";
 };
 
+// Said in words under my last message, not with ticks.
+export const RECEIPT_LABELS = { sent: "Sent", delivered: "Delivered", read: "Seen" };
+
 // Receipt times only move forward (an older event can arrive late).
 const later = (a, b) => (!a ? b : !b ? a : new Date(a) >= new Date(b) ? a : b);
 export const mergeReceipts = (current, update) => ({
@@ -16,14 +19,15 @@ export const mergeReceipts = (current, update) => ({
   readAt: later(current?.readAt ?? null, update.readAt ?? null),
 });
 
-// "Delete for everyone" (the server checks the same): my own text, photo,
-// video, voice or file message, within 15 minutes, while it doesn't show as
-// read. null when it can be deleted now, otherwise why not: "tooLate" | "seen"
-// (in that order, like the server).
-export const DELETE_WINDOW_MS = 15 * 60 * 1000;
+// What can still be done with a message; the server checks the same.
+// Delete for everyone: my own (a group's admins: anyone's), within 2 days.
+// Edit: my own text, within 15 minutes.
 export const DELETABLE_TYPES = ["text", "image", "video", "audio", "file"];
-export const whyNotDeletable = (message, receipts, now = Date.now()) => {
-  if (now - new Date(message.createdAt).getTime() > DELETE_WINDOW_MS) return "tooLate";
-  if (receiptStatus(message, receipts) === "read") return "seen";
-  return null;
-};
+export const DELETE_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
+export const EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+const ageOf = (message, now) => now - new Date(message.createdAt).getTime();
+export const canDeleteForAll = (message, myId, { isAdmin = false, now = Date.now() } = {}) =>
+  DELETABLE_TYPES.includes(message.messageType ?? "text") && (message.sender === myId || isAdmin) && ageOf(message, now) <= DELETE_WINDOW_MS;
+export const canEdit = (message, myId, now = Date.now()) =>
+  (message.messageType ?? "text") === "text" && message.sender === myId && ageOf(message, now) <= EDIT_WINDOW_MS;

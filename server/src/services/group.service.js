@@ -9,7 +9,7 @@ import GroupKeyEpoch from "../models/groupKeyEpoch.model.js";
 import Message from "../models/message.model.js";
 import { addSystemMessage } from "./message.service.js";
 import { removeChatUploads } from "./upload.service.js";
-import { countUnread, groupReceiptsFor, mutedUntilFor } from "./conversation.service.js";
+import { countUnread, flagsFor, groupReceiptsFor, hiddenPreviews, mutedUntilFor } from "./conversation.service.js";
 import { addInviteeKeys, checkLockedKeys, createFirstEpoch, dropKeysOf, getMyKeys, markKeyStale, rotateGroupKey } from "./groupKeys.service.js";
 
 // Groups (step 66): a group is a Conversation with type "group". Its members
@@ -241,15 +241,17 @@ export const listMyGroups = async (userId) => {
     const groups = await Conversation.find({ type: "group", participants: userId })
         .populate("participants", `${PUBLIC_USER_FIELDS} readReceipts`)
         .sort({ lastMessageAt: -1, createdAt: -1 });
+    const previews = await hiddenPreviews(groups, userId);
     return Promise.all(groups.map(async (group) => {
         const json = groupJson(group);
         return {
             ...json,
             members: json.members.map(({ readReceipts: _setting, ...member }) => member),
-            lastMessage: group.lastMessage?.toJSON?.() ?? group.lastMessage ?? null,
+            lastMessage: previews.has(String(group._id)) ? previews.get(String(group._id)) : (group.lastMessage?.toJSON?.() ?? group.lastMessage ?? null),
             lastMessageAt: group.lastMessageAt,
             unreadCount: await countUnread(group, userId),
             mutedUntil: mutedUntilFor(group, userId),
+            ...flagsFor(group, userId),
             receipts: groupReceiptsFor(group, userId, group.participants),
         };
     }));

@@ -15,14 +15,14 @@ const messageSchema = new mongoose.Schema({
     },
     // End-to-end encrypted text (AES-GCM, see client/src/crypto/messages.js).
     // The server stores it but can never read it. message.service.js checks
-    // the sizes before saving. System lines (below) have none.
+    // the sizes before saving. System lines and deleted messages have none.
     ciphertext: {
         type: String,
-        required: function () { return this.messageType !== "system"; }
+        required: function () { return !["system", "deleted"].includes(this.messageType); }
     },
     iv: {
         type: String,
-        required: function () { return this.messageType !== "system"; }
+        required: function () { return !["system", "deleted"].includes(this.messageType); }
     },
     // Group messages: which generation of the group key encrypted it (step 68).
     epoch: {
@@ -49,7 +49,9 @@ const messageSchema = new mongoose.Schema({
     },
     messageType: {
         type: String,
-        enum: ["text", "image", "video", "audio", "file", "call", "system"],
+        // "deleted": what is left of a message deleted for everyone (who and
+        // when, nothing of what it said).
+        enum: ["text", "image", "video", "audio", "file", "call", "system", "deleted"],
         default: "text",
         required: true
     },
@@ -61,6 +63,29 @@ const messageSchema = new mongoose.Schema({
             size: { type: Number, required: true }
         }, { _id: false }),
         default: undefined
+    },
+    // Emoji reactions, at most one per person. The emoji is encrypted like a
+    // message (client/src/lib/reactions.js), always the same size, so the
+    // server knows that someone reacted but not with what.
+    reactions: {
+        type: [new mongoose.Schema({
+            user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+            ciphertext: { type: String, required: true },
+            iv: { type: String, required: true },
+            epoch: { type: Number }
+        }, { _id: false })],
+        default: undefined
+    },
+    // When its sender last changed the text.
+    editedAt: { type: Date, default: undefined },
+    // Who deleted it for everyone (the sender, or a group's admin).
+    deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: undefined },
+    // Who deleted it only for themselves. Nobody else's business, so it is
+    // never loaded (or sent) unless asked for.
+    hiddenFor: {
+        type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+        default: undefined,
+        select: false
     }
     // Read state lives on the Conversation (lastReadAt), not on each message.
 },

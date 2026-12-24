@@ -25,21 +25,26 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="OpenChat: private chats with people across India." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#F5F8F7" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0B0E0D" media="(prefers-color-scheme: dark)" />
     <script>
-      // Apply the theme before the first paint, so a dark-mode user never sees
-      // a white flash. Saved choice first, otherwise the OS setting.
-      // Keep the storage key in sync with src/components/ThemeToggle.jsx.
+      // Apply the look before the first paint, so a dark-mode user never sees
+      // a white flash. Light or dark: the saved choice, else the device's.
+      // Keep the keys in sync with src/lib/theme.js.
       (function () {
-        var theme;
+        var root = document.documentElement;
+        var mode, colour, wallpaper;
         try {
-          theme = localStorage.getItem("openchat-theme");
+          mode = localStorage.getItem("openchat-theme");
+          colour = localStorage.getItem("openchat-colour");
+          wallpaper = localStorage.getItem("openchat-wallpaper");
         } catch (e) {}
-        if (theme !== "light" && theme !== "dark") {
-          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        if (mode !== "light" && mode !== "dark") {
+          mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         }
-        document.documentElement.classList.toggle("dark", theme === "dark");
+        root.classList.toggle("dark", mode === "dark");
+        if (colour) root.dataset.theme = colour;
+        if (wallpaper) root.dataset.wallpaper = wallpaper;
       })();
     </script>
   </head>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext.js";
-import { decryptMessage, deriveConversationKey } from "./messages.js";
+import { decryptMessage, deriveConversationKey, encryptMessage } from "./messages.js";
 
 // What decrypts a chat's messages: a 1:1 conversation key (CryptoKey), or a
 // group cipher (lib/groupCipher.js: { encrypt, decrypt }) that picks the key of
@@ -63,6 +63,19 @@ const knownText = (conversationKey, encrypted, senderId) =>
     ? knownTexts.get(conversationKey)?.get(entryOf(encrypted, senderId))
     : undefined;
 
+export const encryptWith = (keyOrCipher, text, myId) =>
+  keyOrCipher.encrypt ? keyOrCipher.encrypt(text) : encryptMessage(keyOrCipher, text, myId);
+
+// The text of { ciphertext, iv }, remembered for the next time. Throws if it
+// can't be decrypted.
+export const readEncrypted = async (conversationKey, encrypted, senderId) => {
+  const known = knownText(conversationKey, encrypted, senderId);
+  if (known !== undefined) return known;
+  const text = await decryptWith(conversationKey, encrypted, senderId);
+  rememberText(conversationKey, encrypted, senderId, text);
+  return text;
+};
+
 // Decrypts { ciphertext, iv } sent by senderId.
 // Returns { text } when done, { failed: true } if it can't be decrypted
 // (tampered, wrong key), and {} while waiting.
@@ -73,9 +86,8 @@ export const useDecryptedText = (conversationKey, encrypted, senderId) => {
   useEffect(() => {
     if (!conversationKey || !encrypted?.ciphertext || known !== undefined) return;
     let ignore = false;
-    decryptWith(conversationKey, encrypted, senderId)
+    readEncrypted(conversationKey, encrypted, senderId)
       .then((text) => {
-        rememberText(conversationKey, encrypted, senderId, text);
         if (!ignore) setResult({ source: encrypted, text });
       })
       .catch(() => {

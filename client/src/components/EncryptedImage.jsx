@@ -38,7 +38,7 @@ const EncryptedImage = ({ fileId, file, alt, from, caption, previewUrl, children
   const size = displaySize(file);
 
   return (
-    <div className={cn("relative max-w-full overflow-hidden rounded-xl bg-muted", className)} style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}>
+    <div data-media className={cn("relative max-w-full overflow-hidden rounded-xl bg-muted", className)} style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}>
       {url ? (
         <button type="button" onClick={() => setViewing(true)} aria-label={`${alt}. View full screen`} className="block size-full cursor-zoom-in border-0 bg-transparent p-0">
           <img src={url} alt={alt} width={size.width} height={size.height} className="size-full object-cover" />

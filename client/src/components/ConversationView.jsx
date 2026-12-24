@@ -1,14 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDownIcon, ArrowUpRightIcon, FileIcon, LockIcon, MicIcon, PaperclipIcon, SendHorizontalIcon, Trash2Icon, VideoIcon, XIcon } from "lucide-react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { ArrowDownIcon, LockIcon } from "lucide-react";
 import socket from "../socket/socket.js";
 import api from "../api/api.js";
-import { rememberText, useConversationKey } from "../crypto/hooks.js";
-import { encryptMessage, MAX_MESSAGE_LENGTH } from "../crypto/messages.js";
+import { encryptWith, rememberText, useConversationKey } from "../crypto/hooks.js";
 import { encryptFile } from "../crypto/files.js";
-import { formatDuration, formatFileSize, prepareAttachment } from "../lib/attachments.js";
-import { rememberFile } from "../lib/encryptedFiles.js";
-import { canRecordVoice, useVoiceRecorder } from "../hooks/useVoiceRecorder.js";
-import { useMediaQuery } from "../hooks/useMediaQuery.js";
+import { downloadDecrypted, rememberFile } from "../lib/encryptedFiles.js";
+import { forwardTo, takeForward } from "../lib/forwarding.js";
+import { encodeText, parseAttachmentContent, parseText } from "../lib/messageContent.js";
+import { encryptReaction } from "../lib/reactions.js";
+import ChatSearch from "./ChatSearch.jsx";
+import Composer from "./Composer.jsx";
+import ForwardDialog from "./ForwardDialog.jsx";
 import MessageBubble from "./MessageBubble.jsx";
 import { buildTimeline } from "../lib/timeline.js";
 import { useTypingPeople, useTypingSender } from "../socket/useTyping.js";
@@ -39,20 +42,16 @@ const mergeMessages = (a, b) => {
 
 // How long to wait for the server to confirm a message before calling it "Not sent".
 const SEND_TIMEOUT_MS = 5000;
-// Why "Delete for everyone" was refused (the server's reasons).
-const DELETE_REFUSED = {
-  seen: "It was seen in the meantime.",
-  tooLate: "Messages can only be deleted within 15 minutes.",
-};
-// Show how many characters are left once the text gets this close to the limit.
-const COUNTER_FROM = MAX_MESSAGE_LENGTH - 200;
-
 // Closer than this to the bottom counts as "at the newest message".
 const NEAR_BOTTOM_PX = 80;
 
-// Enter sends on a keyboard. On a touch screen there is no Shift+Enter, so
-// Enter adds a new line there and the Send button sends.
-const enterSends = () => !window.matchMedia("(pointer: coarse)").matches;
+// Scrolled this close to the top, the messages before are loaded.
+const NEAR_TOP_PX = 300;
+// How far back a tapped quote is looked for (pages of older messages).
+const JUMP_PAGES = 10;
+
+// A message deleted for everyone: what stays of it here.
+const asDeleted = (message, deletedBy) => ({ _id: message._id, conversationId: message.conversationId, clientId: message.clientId, sender: message.sender, createdAt: message.createdAt, messageType: "deleted", deletedBy });
 
 // One open conversation: its messages, real-time updates and the input.
 // Chat.jsx renders it with key={conversationId}, so switching conversation
@@ -64,18 +63,40 @@ const enterSends = () => !window.matchMedia("(pointer: coarse)").matches;
 // with Unblock); onUnblock unblocks them. keyChanged: their public key isn't
 // the one this device saw before (crypto/keyPins.js); onTrustKey accepts it.
 // A group chat instead gets `group`: { name, cipher (lib/groupCipher.js),
-// nameOf(userId) }; messages then show who wrote them, and the lines the
-// server adds ("Riya joined").
-const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName, receipts, onPhotosChange, blocked = false, onUnblock, keyChanged = false, onTrustKey, group }) => {
+// nameOf(userId), isAdmin }; messages then show who wrote them, and the lines
+// the server adds ("Riya joined").
+// chats: my chat list, to forward to. unreadCount: how many of these messages
+// were unread on opening ("3 unread messages" goes above them).
+// searching / onSearchClose: the search bar over the messages.
+const ConversationView = ({
+  conversationId,
+  currentUser,
+  peerPublicKey,
+  peerName,
+  receipts,
+  onPhotosChange,
+  blocked = false,
+  onUnblock,
+  keyChanged = false,
+  onTrustKey,
+  group,
+  chats,
+  unreadCount = 0,
+  searching = false,
+  onSearchClose,
+}) => {
+  const navigate = useNavigate();
   // The loaded messages and whether older ones exist on the server. Kept in
   // one state object because they always change together.
   const [history, setHistory] = useState({ messages: [], hasOlder: false });
   // First load of the history: "loading" | "ready" | "error".
   const [historyStatus, setHistoryStatus] = useState("loading");
+  const unreadOnOpen = useRef(unreadCount);
+  const [firstUnread] = useState(unreadCount);
+  const [firstUnreadId, setFirstUnreadId] = useState(null);
   // Bumped by "Try again" to join and load once more.
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
-  const [messageInput, setMessageInput] = useState("");
   // My messages that the server has not confirmed yet ("sending" or "failed"),
   // shown at the end of the chat. Each has a clientId: sending it again after
   // a failure can never create a second copy (the server checks the id).
@@ -86,26 +107,14 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
   const markFresh = (key) => setFreshKeys((keys) => new Set(keys).add(key));
   // My messages being deleted: hidden at once, back if the server refuses.
   const [deletingIds, setDeletingIds] = useState(() => new Set());
-  const inputRef = useRef(null);
-  const fileInputRef = useRef(null);
-  // A photo, video or file chosen to send (see lib/attachments.js, plus a
-  // previewUrl), shown above the input; the text becomes its caption.
-  const [attachment, setAttachment] = useState(null);
-  const [attachError, setAttachError] = useState("");
-  // At the time limit the recording is sent (sendVoice is defined below).
-  const voice = useVoiceRecorder({ onLimit: () => sendVoice() });
-  // From 1024px the composer is wide enough for "Write a note to <name>…" on one line.
-  const roomyComposer = useMediaQuery("(min-width: 1024px)");
-  const isRecording = voice.status !== "idle";
-  const voiceSendRef = useRef(null);
-  // The mic button disappears when recording starts and the recording bar when
-  // it ends: move keyboard focus along, so it is never lost (and Escape works).
-  const wasRecording = useRef(false);
-  useEffect(() => {
-    if (voice.status === "recording") voiceSendRef.current?.focus();
-    if (voice.status === "idle" && wasRecording.current) inputRef.current?.focus();
-    wasRecording.current = voice.status !== "idle";
-  }, [voice.status]);
+  const composerRef = useRef(null);
+  // The message being answered ({ quote, name }) or corrected ({ message, raw,
+  // id, text }), and the one being forwarded ({ message, raw }).
+  const [replyTo, setReplyTo] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [forwarding, setForwarding] = useState(null);
+  const [highlightedId, setHighlightedId] = useState(null);
+  const [isDropTarget, setIsDropTarget] = useState(false);
 
   // Scrolling. While the user is at the bottom, the chat follows new content
   // (new messages, text appearing after decryption, a taller composer). Once
@@ -114,6 +123,7 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
   const contentRef = useRef(null);
   const isAtBottom = useRef(true); // true at first: a chat opens at the newest message
   const [unseenCount, setUnseenCount] = useState(0);
+  const [isAway, setIsAway] = useState(false); // scrolled up: shows the way back down
   // Distance from the bottom saved before older messages are added on top.
   const distanceFromBottom = useRef(null);
   // The item at the top of the view when older messages were asked for, and
@@ -127,16 +137,17 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
   // the group's cipher. Either one encrypts what is sent and decrypts what comes.
   const directKey = useConversationKey(conversationId, group ? undefined : peerPublicKey);
   const conversationKey = group ? group.cipher : directKey;
-  const encryptText = (text) => (conversationKey.encrypt ? conversationKey.encrypt(text) : encryptMessage(conversationKey, text, currentUserId));
+  const encryptText = (text) => encryptWith(conversationKey, text, currentUserId);
   const typing = useTypingSender(conversationId);
   const typingPeople = useTypingPeople(conversationId, currentUserId);
   const isPeerTyping = typingPeople.length > 0;
   const chatName = group ? group.name : peerName;
+  const nameOf = useCallback((userId) => (group ? group.nameOf(userId) : (peerName ?? "")), [group, peerName]);
 
   // Receive real-time messages
   useEffect(() => {
     const handleNewMessage = (message) => {
-      // Sirf currently selected conversation ka message add karo
+      // Only messages of the chat on screen.
       if (message.conversationId === conversationId) {
         markFresh(message.clientId ?? message._id);
         setHistory((prev) => ({ ...prev, messages: mergeMessages(prev.messages, [message]) }));
@@ -150,19 +161,30 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
       }
     };
 
-    // Deleted for everyone (by its sender, maybe in another tab).
-    const handleMessageDeleted = ({ conversationId: id, messageId }) => {
+    const change = (id, messageId, update) => {
+      if (id !== conversationId) return;
+      setHistory((prev) => ({ ...prev, messages: prev.messages.map((message) => (message._id === messageId ? update(message) : message)) }));
+    };
+    // Deleted for everyone (by its sender or an admin): a note stays in its place.
+    const handleMessageDeleted = ({ conversationId: id, messageId, deletedBy }) => change(id, messageId, (message) => asDeleted(message, deletedBy));
+    const handleMessageEdited = ({ conversationId: id, messageId, ciphertext, iv, epoch, editedAt }) =>
+      change(id, messageId, (message) => ({ ...message, ciphertext, iv, epoch, editedAt }));
+    const handleReactions = ({ conversationId: id, messageId, reactions }) => change(id, messageId, (message) => ({ ...message, reactions }));
+    // Deleted for me, maybe in another tab.
+    const handleMessageHidden = ({ conversationId: id, messageId }) => {
       if (id !== conversationId) return;
       setHistory((prev) => ({ ...prev, messages: prev.messages.filter((message) => message._id !== messageId) }));
     };
 
-    socket.on("newMessage", handleNewMessage);
-    socket.on("messageDeleted", handleMessageDeleted);
-
-    return () => {
-      socket.off("newMessage", handleNewMessage);
-      socket.off("messageDeleted", handleMessageDeleted);
+    const listeners = {
+      newMessage: handleNewMessage,
+      messageDeleted: handleMessageDeleted,
+      messageEdited: handleMessageEdited,
+      messageReactions: handleReactions,
+      messageHidden: handleMessageHidden,
     };
+    Object.entries(listeners).forEach(([event, listener]) => socket.on(event, listener));
+    return () => Object.entries(listeners).forEach(([event, listener]) => socket.off(event, listener));
   }, [conversationId, currentUserId]);
 
   // Coming back to this browser tab with the chat open counts as reading it.
@@ -209,6 +231,12 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
             return { ...prev, messages: mergeMessages(prev.messages, newest) };
           });
           setHistoryStatus("ready");
+          // Where the unread ones start: fixed on opening, it doesn't move on.
+          if (unreadOnOpen.current > 0) {
+            const theirs = newest.filter((message) => message.sender !== currentUserId && !["system", "deleted"].includes(message.messageType));
+            setFirstUnreadId(theirs.at(-unreadOnOpen.current)?._id ?? null);
+            unreadOnOpen.current = 0;
+          }
           markRead(conversationId);
         } catch (error) {
           console.error("Error fetching messages:", error);
@@ -233,7 +261,7 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
         socket.emit("leaveConversation", conversationId);
       }
     };
-  }, [conversationId, historyAttempt, blocked]);
+  }, [conversationId, currentUserId, historyAttempt, blocked]);
 
   const retryHistory = () => {
     setHistoryStatus("loading");
@@ -275,8 +303,11 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
     if (log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_BOTTOM_PX) {
       isAtBottom.current = true;
       setUnseenCount(0);
+      setIsAway(false);
     } else if (log.scrollTop < lastScrollTop.current) {
       isAtBottom.current = false;
+      setIsAway(true);
+      if (log.scrollTop < NEAR_TOP_PX && history.hasOlder && !isLoadingOlder) loadOlderMessages();
     }
     lastScrollTop.current = log.scrollTop;
   };
@@ -286,29 +317,30 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     isAtBottom.current = true;
     setUnseenCount(0);
+    setIsAway(false);
     log.scrollTo({ top: log.scrollHeight, behavior: smooth && !reduceMotion ? "smooth" : "auto" });
   };
 
-  // The page right before the oldest loaded message.
+  // The page right before `before` (the oldest loaded message), added on top.
+  // Resolves to that page's messages, or null if it couldn't be loaded.
+  const loadPageBefore = async (before) => {
+    const res = await api.get(`/conversations/${conversationId}/messages`, { params: { before } });
+    const log = logRef.current;
+    distanceFromBottom.current = log.scrollHeight - log.scrollTop;
+    // The first message still (partly) in view. Not a day heading: when the
+    // older messages are of the same day, its heading moves up above them.
+    const viewTop = log.getBoundingClientRect().top;
+    const element = [...contentRef.current.children].find(
+      (child) => !["H2", "H3"].includes(child.tagName) && !child.hasAttribute("data-older") && child.getBoundingClientRect().bottom > viewTop,
+    );
+    scrollAnchor.current = element ? { element, top: element.getBoundingClientRect().top } : null;
+    setHistory((prev) => ({ messages: mergeMessages(res.data.messages, prev.messages), hasOlder: res.data.hasMore }));
+    return res.data;
+  };
   const loadOlderMessages = async () => {
     setIsLoadingOlder(true);
     try {
-      const res = await api.get(`/conversations/${conversationId}/messages`, {
-        params: { before: history.messages[0]._id },
-      });
-      const log = logRef.current;
-      distanceFromBottom.current = log.scrollHeight - log.scrollTop;
-      // The first message still (partly) in view. Not a day heading: when the
-      // older messages are of the same day, its heading moves up above them.
-      const viewTop = log.getBoundingClientRect().top;
-      const element = [...contentRef.current.children].find(
-        (child) => !["H2", "H3"].includes(child.tagName) && !child.hasAttribute("data-older") && child.getBoundingClientRect().bottom > viewTop,
-      );
-      scrollAnchor.current = element ? { element, top: element.getBoundingClientRect().top } : null;
-      setHistory((prev) => ({
-        messages: mergeMessages(res.data.messages, prev.messages),
-        hasOlder: res.data.hasMore,
-      }));
+      await loadPageBefore(history.messages[0]._id);
     } catch (error) {
       console.error("Error loading older messages:", error);
       toastManager.add({ type: "error", title: "Couldn't load older messages", description: "Check your connection and try again." });
@@ -316,6 +348,41 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
       setIsLoadingOlder(false);
     }
   };
+
+  // Scrolls to a message (a tapped quote, a search match) and lights it up. One
+  // from long ago is loaded first.
+  const jumpTo = async (messageId) => {
+    let known = history.messages.some((message) => message._id === messageId);
+    if (!known && history.hasOlder) {
+      setIsLoadingOlder(true);
+      try {
+        let oldest = history.messages[0]._id;
+        for (let page = 0; page < JUMP_PAGES && !known; page += 1) {
+          const { messages, hasMore } = await loadPageBefore(oldest);
+          known = messages.some((message) => message._id === messageId);
+          if (!hasMore || !messages.length) break;
+          oldest = messages[0]._id;
+        }
+      } catch (error) {
+        console.error("Error looking for a message:", error);
+      } finally {
+        setIsLoadingOlder(false);
+      }
+    }
+    if (!known) {
+      toastManager.add({ title: "That message isn't here any more" });
+      return;
+    }
+    isAtBottom.current = false;
+    setIsAway(true);
+    setHighlightedId(messageId);
+  };
+  useEffect(() => {
+    if (!highlightedId) return;
+    contentRef.current.querySelector(`[data-message-id="${highlightedId}"]`)?.scrollIntoView({ block: "center" });
+    const timer = setTimeout(() => setHighlightedId(null), 1600);
+    return () => clearTimeout(timer);
+  }, [highlightedId]);
 
   const updateOutboxItem = (clientId, changes) =>
     setOutbox((prev) => prev.map((item) => (item.clientId === clientId ? { ...item, ...changes } : item)));
@@ -389,171 +456,194 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
       });
   };
 
-  // "Delete for everyone": gone from the chat at once; if the server refuses
-  // (seen meanwhile, too late, offline) it comes back, with the reason.
-  const deleteMessage = (message) => {
-    const show = () =>
-      setDeletingIds((ids) => {
-        const next = new Set(ids);
-        next.delete(message._id);
-        return next;
+  // Asks the server for a change to a message; resolves to its answer. Says why
+  // when it refuses (or can't be reached), under `title`.
+  const request = (event, payload, title) =>
+    new Promise((resolve) => {
+      const refuse = (description) => {
+        toastManager.add({ type: "error", title, description });
+        resolve({ success: false });
+      };
+      if (!socket.connected) {
+        refuse("You're offline. Try again when you're back online.");
+        return;
+      }
+      socket.timeout(SEND_TIMEOUT_MS).emit(event, { conversationId, ...payload }, (error, response) => {
+        if (error) refuse("Check your connection and try again.");
+        else if (response.success) resolve(response);
+        else if (response.reason === "epoch" || response.reason === "rotate") resolve(response);
+        else refuse(response.message);
       });
-    const refused = (description) => {
-      show();
-      toastManager.add({ type: "error", title: "Couldn't delete the message", description });
-    };
-    if (!socket.connected) {
-      refused("You're offline. Try again when you're back online.");
-      return;
+    });
+  // The same for something encrypted (a reaction, a corrected text): in a group
+  // whose key just changed it is encrypted again with the new one.
+  const requestEncrypted = async (event, encrypt, payloadFor, title) => {
+    try {
+      let response = await request(event, payloadFor(await encrypt()), title);
+      if (response.reason && conversationKey.refresh) {
+        await conversationKey.refresh(response.reason);
+        response = await request(event, payloadFor(await encrypt()), title);
+      }
+      return response.success;
+    } catch (error) {
+      console.error(title, error);
+      toastManager.add({ type: "error", title, description: "Please try again." });
+      return false;
     }
+  };
+
+  // Hidden at once; back if the server refuses.
+  const deleteMessage = async (message, forEveryone) => {
     setDeletingIds((ids) => new Set(ids).add(message._id));
-    inputRef.current?.focus();
-    socket.timeout(SEND_TIMEOUT_MS).emit("deleteMessage", { conversationId, messageId: message._id }, (err, response) => {
-      if (err) return refused("Check your connection and try again.");
-      if (!response.success) return refused(DELETE_REFUSED[response.reason] ?? response.message);
-      setHistory((prev) => ({ ...prev, messages: prev.messages.filter((item) => item._id !== message._id) }));
-      show();
+    composerRef.current?.focus();
+    const { success } = await request(forEveryone ? "deleteMessage" : "hideMessage", { messageId: message._id }, "Couldn't delete the message");
+    if (success) {
+      setHistory((prev) => ({
+        ...prev,
+        messages: forEveryone
+          ? prev.messages.map((item) => (item._id === message._id ? asDeleted(item, currentUserId) : item))
+          : prev.messages.filter((item) => item._id !== message._id),
+      }));
+    }
+    setDeletingIds((ids) => {
+      const next = new Set(ids);
+      next.delete(message._id);
+      return next;
     });
   };
 
-  const chooseFile = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // choosing the same file again still triggers onChange
-    if (!file) return;
-    setAttachError("");
-    try {
-      const prepared = await prepareAttachment(file);
-      if (attachment) URL.revokeObjectURL(attachment.previewUrl);
-      setAttachment({ ...prepared, previewUrl: URL.createObjectURL(prepared.blob) });
-      inputRef.current?.focus();
-    } catch (error) {
-      setAttachError(error.message);
-    }
+  const reactTo = (message, emoji) =>
+    requestEncrypted(
+      "reactMessage",
+      () => (emoji === null ? null : encryptReaction(conversationKey, message._id, emoji, currentUserId)),
+      (reaction) => ({ messageId: message._id, reaction }),
+      "Couldn't react",
+    );
+
+  // The corrected text keeps what the message answered.
+  const saveEdit = async (text) => {
+    const { message, raw } = editing;
+    setEditing(null);
+    const { text: before, ...rest } = parseText(raw);
+    if (text === before) return;
+    const next = encodeText(text, rest);
+    await requestEncrypted(
+      "editMessage",
+      async () => {
+        const encrypted = await encryptText(next);
+        rememberText(conversationKey, encrypted, currentUserId, next);
+        return encrypted;
+      },
+      (encrypted) => ({ messageId: message._id, ...encrypted }),
+      "Couldn't edit the message",
+    );
   };
 
-  const removeAttachment = () => {
-    URL.revokeObjectURL(attachment.previewUrl);
-    setAttachment(null);
-    inputRef.current?.focus();
-  };
-
-  // A photo, video or file with an optional caption. The file gets its own
-  // key (see crypto/files.js); that key, its details and the caption travel
-  // in the message, encrypted like any text.
-  const sendAttachment = async (caption, chosen = attachment) => {
-    setAttachment(null);
-    setMessageInput("");
-    typing.stop();
-    scrollToBottom();
-    inputRef.current?.focus();
-
-    let fileEncrypted, content, encrypted;
-    try {
-      fileEncrypted = await encryptFile(await chosen.blob.arrayBuffer());
-      const { mime, name, width, height, duration } = chosen;
-      content = {
-        caption,
-        file: { key: fileEncrypted.key, iv: fileEncrypted.iv, mime, name, size: chosen.blob.size, width, height, duration },
-      };
-      encrypted = await encryptText(JSON.stringify(content));
-    } catch (error) {
-      console.error("Attachment not sent: could not encrypt it", error);
-      if (chosen.kind !== "audio") setAttachment(chosen);
-      setMessageInput((current) => current || caption);
-      setAttachError("This file couldn't be encrypted. Please try again.");
-      return;
-    }
-    rememberText(conversationKey, encrypted, currentUserId, JSON.stringify(content));
-
+  // Puts a message on its way: shown at once, then delivered.
+  const enqueue = (details) => {
     const clientId = crypto.randomUUID();
-    const item = {
-      _id: `pending-${clientId}`,
-      clientId,
-      sender: currentUserId,
-      createdAt: new Date().toISOString(),
-      messageType: chosen.kind,
-      text: caption,
-      attachmentContent: content,
-      previewUrl: chosen.previewUrl,
-      fileBytes: fileEncrypted.ciphertext,
-      fileId: null,
-      progress: 0,
-      encrypted,
-      status: "sending",
-    };
+    const item = { _id: `pending-${clientId}`, clientId, sender: currentUserId, createdAt: new Date().toISOString(), status: "sending", ...details };
     markFresh(clientId);
     setOutbox((prev) => [...prev, item]);
-    deliver(item);
-  };
-
-  // Voice message: stop recording and send it like any attachment.
-  const sendVoice = async () => {
-    const recording = await voice.stop();
-    if (!recording) return;
-    sendAttachment("", {
-      kind: "audio",
-      blob: recording.blob,
-      mime: recording.mime,
-      name: "Voice message",
-      width: 0,
-      height: 0,
-      duration: recording.duration,
-      previewUrl: URL.createObjectURL(recording.blob),
-    });
-  };
-
-  // Send message: encrypted in the browser; the server only gets ciphertext.
-  const handleSendMessage = async () => {
-    const text = messageInput.trim();
-    if (!conversationKey) return;
-    if (attachment) {
-      sendAttachment(text);
-      return;
-    }
-    if (!text) {
-      return;
-    }
-
-    // Cleared right away so a fast second Enter can't send the text twice.
-    setMessageInput("");
-    typing.stop();
     // Sending means you want to see your message, even if you had scrolled up.
     scrollToBottom();
-    inputRef.current?.focus();
-    let encrypted;
-    try {
-      encrypted = await encryptText(text);
-    } catch (error) {
-      console.error("Message not sent: could not encrypt it", error);
-      setMessageInput((current) => current || text);
-      return;
-    }
-    // The server's copy of this message then shows without decrypting again.
-    rememberText(conversationKey, encrypted, currentUserId, text);
-
-    const clientId = crypto.randomUUID();
-    const item = {
-      _id: `pending-${clientId}`,
-      clientId,
-      sender: currentUserId,
-      createdAt: new Date().toISOString(),
-      text,
-      encrypted,
-      status: "sending",
-    };
-    markFresh(clientId);
-    setOutbox((prev) => [...prev, item]);
     deliver(item);
   };
 
-  // The composer grows with its text (up to max-h-40, then it scrolls).
-  useLayoutEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.style.height = "auto";
-    const borders = input.offsetHeight - input.clientHeight;
-    input.style.height = `${input.scrollHeight + borders}px`;
-  }, [messageInput]);
+  // A text, encrypted in the browser; the server only gets ciphertext.
+  // Resolves to false if it couldn't be encrypted (nothing was sent).
+  const sendText = async (text, extra = { replyTo: replyTo?.quote }) => {
+    setReplyTo(null);
+    const plain = encodeText(text, extra);
+    try {
+      const encrypted = await encryptText(plain);
+      // The server's copy of this message then shows without decrypting again.
+      rememberText(conversationKey, encrypted, currentUserId, plain);
+      enqueue({ messageType: "text", text: plain, encrypted });
+      return true;
+    } catch (error) {
+      console.error("Message not sent: could not encrypt it", error);
+      return false;
+    }
+  };
+
+  // Photos, videos, files or a voice message; the caption goes with the first.
+  // Each file gets its own key (see crypto/files.js); that key, its details and
+  // the caption travel in the message, encrypted like any text.
+  const sendFiles = async (files, caption, extra = { replyTo: replyTo?.quote }) => {
+    setReplyTo(null);
+    try {
+      const ready = await Promise.all(
+        files.map(async (file, i) => {
+          const { ciphertext, key, iv } = await encryptFile(await file.blob.arrayBuffer());
+          const { mime, name, width, height, duration, peaks } = file;
+          const content = {
+            caption: i === 0 ? caption : "",
+            file: { key, iv, mime, name, size: file.blob.size, width, height, duration, ...(peaks ? { peaks } : {}) },
+            ...(i === 0 ? extra : {}),
+          };
+          const plain = JSON.stringify(content);
+          const encrypted = await encryptText(plain);
+          rememberText(conversationKey, encrypted, currentUserId, plain);
+          return { messageType: file.kind, attachmentContent: content, previewUrl: file.previewUrl, fileBytes: ciphertext, fileId: null, progress: 0, encrypted };
+        }),
+      );
+      ready.forEach(enqueue);
+      return true;
+    } catch (error) {
+      console.error("Not sent: could not encrypt it", error);
+      return false;
+    }
+  };
+
+  // Forwarding: this chat's message is opened here and sent again, with a new
+  // key, by the chat it goes to (it has that chat's key; lib/forwarding.js).
+  const forward = async (targetId) => {
+    const { message, raw } = forwarding;
+    setForwarding(null);
+    let item = { conversationId: targetId, text: parseText(raw).text };
+    if (message.attachment) {
+      const { caption, file } = parseAttachmentContent(raw);
+      try {
+        const blob = await downloadDecrypted(message.attachment.fileId, file, message.messageType);
+        item = { conversationId: targetId, text: caption, file: { ...file, kind: message.messageType, blob, previewUrl: URL.createObjectURL(blob) } };
+      } catch (error) {
+        console.error("Could not forward the file:", error);
+        toastManager.add({ type: "error", title: "Couldn't forward it", description: "Check your connection and try again." });
+        return;
+      }
+    }
+    forwardTo(item);
+    if (targetId === conversationId) sendForwarded();
+    else navigate(`/chat/${targetId}`);
+  };
+  const sendForwarded = () => {
+    const item = takeForward(conversationId);
+    if (!item) return;
+    if (item.file) sendFiles([item.file], item.text, { forwarded: true });
+    else sendText(item.text, { forwarded: true });
+  };
+  const sendWaiting = useEffectEvent(sendForwarded);
+  const isReady = Boolean(conversationKey) && historyStatus === "ready";
+  useEffect(() => {
+    if (isReady) sendWaiting();
+  }, [isReady]);
+
+  const canWrite = Boolean(conversationKey) && !blocked && !keyChanged;
+  const actions = {
+    react: reactTo,
+    reply: (quote) => {
+      setEditing(null);
+      setReplyTo({ quote, name: quote.sender === currentUserId ? "You" : nameOf(quote.sender) });
+    },
+    edit: (message, raw) => {
+      setReplyTo(null);
+      setEditing({ message, raw, id: message._id, text: parseText(raw).text });
+    },
+    forward: (message, raw) => setForwarding({ message, raw }),
+    delete: deleteMessage,
+    jumpTo,
+  };
 
   // A message is confirmed once the server's copy (same clientId) is in the
   // history, even if its confirmation got lost (e.g. it came in a refetch).
@@ -564,34 +654,64 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
   }, [history.messages, onPhotosChange]);
   const pending = outbox.filter((item) => !confirmedClientIds.has(item.clientId));
 
+  const shown = useMemo(() => history.messages.filter((message) => !deletingIds.has(message._id)), [history.messages, deletingIds]);
+
   if (joinError) {
     return (
-      <p role="alert" className="p-4 text-destructive-foreground">
-        Could not open this conversation: {joinError}
-      </p>
+      <div role="alert" className="m-auto p-8 text-center">
+        <p className="text-lg font-semibold">This chat can&apos;t be opened</p>
+        <p className="mt-1 text-muted-foreground">{joinError}</p>
+      </div>
     );
   }
 
   return (
-    // Fills the space under the chat header: messages scroll, the composer stays at the bottom.
-    <div className="flex min-h-0 flex-1 flex-col">
+    // Fills the space under the chat header: messages scroll, the composer stays
+    // at the bottom. Files dropped anywhere on it are added to the composer.
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragOver={(e) => {
+        if (!canWrite || editing || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setIsDropTarget(true);
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setIsDropTarget(false)}
+      onDrop={(e) => {
+        if (!isDropTarget) return;
+        e.preventDefault();
+        setIsDropTarget(false);
+        composerRef.current?.addFiles(e.dataTransfer.files);
+      }}
+    >
+      {isDropTarget ? (
+        <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-3xl border-2 border-dashed border-brand bg-background/85">
+          <p className="font-heading text-2xl">Drop to send in this chat</p>
+        </div>
+      ) : null}
+      {searching ? (
+        <ChatSearch
+          messages={shown}
+          conversationKey={conversationKey}
+          onShow={jumpTo}
+          hasOlder={history.hasOlder}
+          onLoadOlder={loadOlderMessages}
+          isLoadingOlder={isLoadingOlder}
+          onClose={onSearchClose}
+        />
+      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* role="log": the ARIA role for chat history; screen readers announce
             new messages added to it. */}
-        <div
-          ref={logRef}
-          role="log"
-          aria-label="Messages"
-          onScroll={handleScroll}
-          className="min-h-0 flex-1 overflow-y-auto"
-        >
-          <div ref={contentRef} className="px-5 py-4 md:px-9">
+        <div ref={logRef} role="log" aria-label="Messages" onScroll={handleScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+          <div ref={contentRef} className="mx-auto max-w-5xl px-3 pt-3 pb-4 md:px-6 lg:px-10">
             <h2 className="sr-only">Messages</h2>
 
+            {/* Older ones load on their own when you scroll up; the button is for
+                keyboards. */}
             {history.hasOlder ? (
               <div data-older className="mb-3 flex justify-center">
-                <Button variant="outline" size="sm" onClick={loadOlderMessages} loading={isLoadingOlder}>
-                  Load older messages
+                <Button variant="secondary" size="sm" className="bg-bubble" onClick={loadOlderMessages} loading={isLoadingOlder}>
+                  Older messages
                 </Button>
               </div>
             ) : null}
@@ -602,78 +722,107 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
                 <span className="sr-only">Loading messages...</span>
                 {["w-40", "w-56", "w-32", "w-48", "w-36"].map((width, i) => (
                   <div key={width} className={cn("mt-3 flex", i % 2 ? "justify-end" : "justify-start")}>
-                    <Skeleton className={cn("h-9 max-w-[70%] rounded-2xl", width)} />
+                    <Skeleton className={cn("h-10 max-w-[70%] rounded-2xl bg-bubble", width)} />
                   </div>
                 ))}
               </div>
             ) : historyStatus === "error" ? (
               <div role="alert" className="flex flex-col items-center px-6 py-16 text-center">
-                <p className="font-medium">Couldn&apos;t load messages</p>
-                <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
-                <Button variant="outline" size="sm" className="mt-3" onClick={retryHistory}>
+                <p className="text-lg font-semibold">Messages didn&apos;t load</p>
+                <p className="mt-1 text-muted-foreground">Check your connection and try again.</p>
+                <Button className="mt-4" onClick={retryHistory}>
                   Try again
                 </Button>
               </div>
-            ) : history.messages.length === 0 && pending.length === 0 ? (
-              <div className="flex flex-col items-center px-6 py-16 text-center">
-                <LockIcon aria-hidden="true" strokeWidth={1.3} className="size-8 text-muted-foreground" />
-                <p className="mt-3 font-heading text-2xl">No messages yet</p>
-                <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-                  Messages {group ? "in" : "with"} {chatName ?? "this person"} are end-to-end encrypted. Say hello!
-                </p>
+            ) : (
+              <p className="mx-auto mt-2 mb-3 flex w-fit max-w-lg items-start gap-1.5 px-3 text-center text-[0.8125rem] leading-snug text-muted-foreground">
+                <LockIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                Only people in this chat can read or listen to it. Not even OpenChat.
+              </p>
+            )}
+            {historyStatus === "ready" && shown.length === 0 && pending.length === 0 && canWrite ? (
+              <div className="flex flex-col items-center px-6 py-12 text-center">
+                <Button variant="secondary" size="lg" className="bg-bubble" onClick={() => sendText("👋")}>
+                  <span aria-hidden="true" className="text-2xl">
+                    👋
+                  </span>
+                  Wave at {group ? "everyone" : (chatName?.split(" ")[0] ?? "them")}
+                </Button>
               </div>
             ) : null}
 
-            {buildTimeline([...history.messages.filter((message) => !deletingIds.has(message._id)), ...pending]).map((item) =>
-              item.type === "day" ? (
-                // A heading per day, so screen-reader users can jump between days.
-                // Set like a section break: a rule, the day in small caps, a rule.
-                <h3
-                  key={item.key}
-                  className="my-5 flex items-center gap-3.5 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase first:mt-0"
-                >
-                  <span aria-hidden="true" className="h-px flex-1 bg-border" />
-                  <time dateTime={item.date}>{formatDayLabel(item.date)}</time>
-                  <span aria-hidden="true" className="h-px flex-1 bg-border" />
-                </h3>
-              ) : item.message.messageType === "system" ? (
-                <SystemLine key={item.key} message={item.message} currentUserId={currentUserId} />
-              ) : (
-                <MessageBubble
-                  key={item.key}
-                  message={item.message}
-                  conversationKey={conversationKey}
-                  isOwnMessage={item.message.sender === currentUserId}
-                  senderName={group ? group.nameOf(item.message.sender) : peerName}
-                  showSender={Boolean(group) && item.isFirstInGroup && item.message.sender !== currentUserId}
-                  isFirstInGroup={item.isFirstInGroup}
-                  isLastInGroup={item.isLastInGroup}
-                  receipts={receipts}
-                  onRetry={item.message.status ? () => deliver(item.message) : undefined}
-                  onDelete={item.message.status ? undefined : () => deleteMessage(item.message)}
-                  animateIn={freshKeys.has(item.key)}
-                />
-              ),
-            )}
+            {buildTimeline([...shown, ...pending]).flatMap((item) => {
+              if (item.type === "day") {
+                return (
+                  // A heading per day, so screen-reader users can jump between days.
+                  <h3 key={item.key} className="mt-6 mb-1 text-center font-sans text-[0.8125rem] font-semibold tracking-normal text-muted-foreground">
+                    <time dateTime={item.date}>{formatDayLabel(item.date)}</time>
+                  </h3>
+                );
+              }
+              const { message } = item;
+              const row =
+                message.messageType === "system" ? (
+                  <SystemLine key={item.key} message={message} currentUserId={currentUserId} />
+                ) : (
+                  <MessageBubble
+                    key={item.key}
+                    message={message}
+                    conversationKey={conversationKey}
+                    myId={currentUserId}
+                    nameOf={nameOf}
+                    inGroup={Boolean(group)}
+                    isFirstInGroup={item.isFirstInGroup}
+                    isLastInGroup={item.isLastInGroup}
+                    receipts={receipts}
+                    isAdmin={group?.isAdmin}
+                    canWrite={canWrite}
+                    actions={actions}
+                    onRetry={message.status ? () => deliver(message) : undefined}
+                    animateIn={freshKeys.has(item.key)}
+                    isHighlighted={highlightedId === message._id}
+                  />
+                );
+              return message._id === firstUnreadId
+                ? [
+                    <p key="unread" className="mt-5 mb-1 flex items-center gap-3 text-[0.8125rem] font-semibold text-brand before:h-px before:flex-1 before:bg-brand/30 after:h-px after:flex-1 after:bg-brand/30">
+                      {firstUnread} unread {firstUnread === 1 ? "message" : "messages"}
+                    </p>,
+                    row,
+                  ]
+                : row;
+            })}
 
+            {isPeerTyping ? (
+              <div aria-hidden="true" data-typing-bubble className="mt-2.5 flex h-10 w-fit items-center gap-1 rounded-[1.375rem] rounded-bl-md bg-bubble px-4">
+                {[0, 1, 2].map((dot) => (
+                  <span key={dot} className="size-2 animate-bounce rounded-full bg-muted-foreground/60" style={{ animationDelay: `${dot * 140}ms`, animationDuration: "900ms" }} />
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
 
-        {/* "writing…" is shown in the chat header; this says it to screen
-            readers. Always present, so they announce the text when it appears. */}
+        {/* The dots above are for the eyes; this says it to screen readers.
+            Always present, so they announce the text when it appears. */}
         <p role="status" className="sr-only">
-          {!isPeerTyping ? "" : group ? `${typingPeople.map(group.nameOf).join(", ")} ${typingPeople.length > 1 ? "are" : "is"} typing` : `${peerName ?? "The other person"} is typing`}
+          {!isPeerTyping ? "" : `${typingPeople.map((id) => nameOf(id) || "The other person").join(", ")} ${typingPeople.length > 1 ? "are" : "is"} typing`}
         </p>
 
-        {unseenCount > 0 ? (
+        {isAway ? (
           <Button
-            type="button"
-            size="sm"
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-md"
+            size="icon-xl"
+            variant="secondary"
+            className="absolute right-3 bottom-3 bg-bubble shadow-md hover:bg-bubble md:right-6"
+            aria-label={unseenCount ? `${unseenCount} new ${unseenCount === 1 ? "message" : "messages"}. Go to the newest` : "Go to the newest message"}
             onClick={() => scrollToBottom({ smooth: true })}
           >
             <ArrowDownIcon aria-hidden="true" />
-            {unseenCount} new {unseenCount === 1 ? "message" : "messages"}
+            {unseenCount ? (
+              <span aria-hidden="true" className="absolute -top-1.5 left-1/2 grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground tabular-nums">
+                {unseenCount}
+              </span>
+            ) : null}
           </Button>
         ) : null}
       </div>
@@ -682,169 +831,25 @@ const ConversationView = ({ conversationId, currentUser, peerPublicKey, peerName
       ) : keyChanged ? (
         <KeyChangedNote peerName={peerName} onTrust={onTrustKey} />
       ) : (
-      <form
-        className="relative shrink-0 border-t border-border px-5 pt-4 pb-5 md:px-9 md:pb-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSendMessage();
-        }}
-      >
-        {attachment ? (
-          <div className="mb-3 flex items-center gap-3 border border-border bg-card p-2">
-            {attachment.kind === "image" ? (
-              <img src={attachment.previewUrl} alt="Photo to send" className="size-16 shrink-0 rounded-md object-cover" />
-            ) : (
-              <span className="flex size-16 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-                {attachment.kind === "video" ? <VideoIcon aria-hidden="true" className="size-6" /> : <FileIcon aria-hidden="true" className="size-6" />}
-              </span>
-            )}
-            <div className="min-w-0 flex-1 text-sm">
-              <p className="font-medium">
-                {attachment.kind === "image" ? "Photo" : attachment.kind === "video" ? "Video" : "File"} ready to send
-              </p>
-              {attachment.kind === "file" ? (
-                <p className="truncate text-muted-foreground" title={attachment.name}>
-                  {attachment.name} · {formatFileSize(attachment.blob.size)}
-                </p>
-              ) : (
-                <p className="text-muted-foreground">
-                  {attachment.kind === "image"
-                    ? `${attachment.width} × ${attachment.height}`
-                    : formatDuration(attachment.duration)}{" "}
-                  · {formatFileSize(attachment.blob.size)}
-                  {attachment.kind === "image" ? " · location data removed" : null}
-                </p>
-              )}
-              {/* Photos are redrawn without metadata; videos are sent as they are. */}
-              {attachment.kind === "video" ? (
-                <p className="text-xs text-muted-foreground">Sent as it is: any location saved in the video is included.</p>
-              ) : null}
-            </div>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove attachment" onClick={removeAttachment}>
-              <XIcon aria-hidden="true" />
-            </Button>
-          </div>
-        ) : null}
-        {attachError || voice.error ? (
-          <p role="alert" className="mb-2 text-sm text-destructive-foreground">
-            {attachError || voice.error}
-          </p>
-        ) : null}
-        {/* Announced once when recording starts (the timer itself isn't read out). */}
-        <p role="status" className="sr-only">
-          {isRecording ? "Recording a voice message" : ""}
-        </p>
-        {isRecording ? (
-          // Escape = cancel.
-          <div
-            className="flex items-center gap-2"
-            onKeyDown={(e) => {
-              if (e.key === "Escape") voice.cancel();
-            }}
-          >
-            <Button type="button" variant="ghost" size="icon-xl" aria-label="Cancel recording" onClick={voice.cancel}>
-              <Trash2Icon aria-hidden="true" />
-            </Button>
-            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-input px-3 py-2">
-              <span aria-hidden="true" className="size-2.5 shrink-0 animate-pulse rounded-full bg-destructive" />
-              <span aria-hidden="true" className="tabular-nums">
-                {voice.status === "starting" ? "Starting..." : formatDuration(voice.seconds)}
-              </span>
-              <span className="truncate text-sm text-muted-foreground">Recording</span>
-            </div>
-            <Button
-              type="button"
-              size="icon-xl"
-              aria-label="Send voice message"
-              ref={voiceSendRef}
-              disabled={voice.status !== "recording"}
-              onClick={sendVoice}
-            >
-              <SendHorizontalIcon aria-hidden="true" />
-            </Button>
-          </div>
-        ) : (
-        <div className="flex items-end gap-2 md:gap-3.5">
-          <input ref={fileInputRef} type="file" hidden onChange={chooseFile} />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-xl"
-            className="size-11.5 rounded-full border-border sm:size-11.5"
-            aria-label="Attach a photo, video or file"
-            disabled={!conversationKey}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <PaperclipIcon aria-hidden="true" strokeWidth={1.3} />
-          </Button>
-          <textarea
-            ref={inputRef}
-            rows={1}
-            // An underline to write on; the placeholder in italic.
-            className="max-h-40 min-h-11 min-w-0 flex-1 resize-none rounded-none border-0 border-b border-foreground bg-transparent px-0 py-2.5 placeholder:font-heading placeholder:text-base placeholder:italic sm:placeholder:text-xl focus-line focus-visible:outline-none"
-            aria-label="Message"
-            aria-describedby="composer-hint"
-            placeholder={attachment ? "Add a caption..." : roomyComposer ? `Write a note to ${group ? group.name : (peerName?.split(" ")[0] ?? "them")}…` : "Write a note…"}
-            maxLength={MAX_MESSAGE_LENGTH}
-            enterKeyHint={enterSends() ? "send" : "enter"}
-            value={messageInput}
-            onChange={(e) => {
-              setMessageInput(e.target.value);
-              typing.onInput(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              // isComposing: Enter that confirms a word in an input method
-              // (e.g. Hindi transliteration) must not send the message.
-              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || !enterSends()) return;
-              e.preventDefault();
-              handleSendMessage();
-            }}
-          />
-          {/* Voice message: only while nothing is typed or attached (like other chat apps). */}
-          {canRecordVoice() && !messageInput && !attachment ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-xl"
-              className="size-11.5 rounded-full border-border sm:size-11.5"
-              aria-label="Record voice message"
-              disabled={!conversationKey}
-              onClick={voice.start}
-            >
-              <MicIcon aria-hidden="true" strokeWidth={1.3} />
-            </Button>
-          ) : null}
-          {/* Disabled until the encryption key for this conversation is ready. */}
-          {/* A pill with the arrow in its own circle ("button in button"). */}
-          <Button
-            type="submit"
-            aria-label="Send"
-            disabled={!conversationKey}
-            className="h-12.5 gap-3 rounded-full pr-1.5 pl-5.5 text-[0.9375rem] max-sm:w-12.5 max-sm:p-1.5 sm:h-12.5 sm:text-[0.9375rem]"
-          >
-            <span className="max-sm:sr-only">Send</span>
-            <span className="grid size-9.5 place-items-center rounded-full bg-primary-foreground text-primary">
-              <ArrowUpRightIcon aria-hidden="true" strokeWidth={1.7} />
-            </span>
-          </Button>
-        </div>
-        )}
-        <p id="composer-hint" className="sr-only">
-          {enterSends() ? "Enter sends, Shift+Enter adds a new line." : "Use the Send button to send."}
-        </p>
-        {messageInput.length >= COUNTER_FROM ? (
-          <p className="mt-1 text-right text-xs text-muted-foreground">
-            {MAX_MESSAGE_LENGTH - messageInput.length} characters left
-          </p>
-        ) : null}
-      </form>
+        <Composer
+          ref={composerRef}
+          conversationId={conversationId}
+          disabled={!conversationKey}
+          typing={typing}
+          replyTo={replyTo}
+          onCancelReply={() => setReplyTo(null)}
+          editing={editing}
+          onCancelEdit={() => setEditing(null)}
+          onSendText={(text) => sendText(text)}
+          onSendFiles={(files, caption) => sendFiles(files, caption)}
+          onSaveEdit={saveEdit}
+        />
       )}
+      <ForwardDialog open={Boolean(forwarding)} onOpenChange={(open) => !open && setForwarding(null)} chats={chats} myId={currentUserId} onChoose={forward} />
     </div>
   );
 };
 
-// In place of the composer while the other person's key looks different from
-// the one this device saw before: nothing is sent until the user trusts it.
 // A line the server adds to a group's history: who joined, left or was
 // removed, a new name, a new admin.
 const SYSTEM_TEXT = {
@@ -863,20 +868,20 @@ const SystemLine = ({ message, currentUserId }) => {
   const doneTo = kind === "removed" || kind === "admin";
   const text = (SYSTEM_TEXT[kind] ?? SYSTEM_TEXT.joined)(name(user, { done: doneTo }), name(by), groupName);
   return (
-    <p className="my-3 text-center font-mono text-[11px] tracking-[0.08em] text-muted-foreground">
-      <span className="rounded-full border border-border px-3 py-1">{text}</span>
-    </p>
+    <p className="mx-auto mt-3 w-fit max-w-[85%] text-center text-[0.8125rem] text-muted-foreground">{text}</p>
   );
 };
 
+// In place of the composer while the other person's key looks different from
+// the one this device saw before: nothing is sent until the user trusts it.
 const KeyChangedNote = ({ peerName, onTrust }) => (
-  <div role="alert" className="shrink-0 border-t-2 border-brand px-5 pt-4 pb-5 md:px-9 md:pb-6">
-    <p className="font-heading text-xl italic">{peerName}&apos;s security key has changed.</p>
-    <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+  <div role="alert" className="shrink-0 border-t border-border bg-background px-5 pt-4 pb-5 md:px-8 md:pb-6">
+    <p className="text-lg font-semibold">{peerName}&apos;s security key has changed</p>
+    <p className="mt-1 max-w-2xl text-muted-foreground">
       Someone may be trying to read this chat. Open the menu (⋮) above, choose &ldquo;Safety number&rdquo; and compare it with {peerName} in
       person or on another app. Only if it matches, trust the new key. (Older messages may no longer open.)
     </p>
-    <Button variant="outline" onClick={onTrust} className="mt-3 h-11 rounded-full border-foreground px-5 sm:h-11">
+    <Button variant="outline" onClick={onTrust} className="mt-3 max-sm:h-auto max-sm:py-2 max-sm:whitespace-normal">
       The numbers match: trust the new key
     </Button>
   </div>
@@ -894,12 +899,12 @@ const BlockedNote = ({ peerName, onUnblock }) => {
     }
   };
   return (
-    <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border px-5 pt-4 pb-5 md:px-9 md:pb-6">
-      <p className="max-w-md text-sm">
-        <span className="font-heading text-lg italic">You blocked {peerName}.</span>{" "}
+    <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-background px-5 pt-4 pb-5 md:px-8">
+      <p className="max-w-md">
+        <span className="font-semibold">You blocked {peerName}.</span>{" "}
         <span className="text-muted-foreground">Neither of you can message or call the other.</span>
       </p>
-      <Button variant="outline" loading={busy} onClick={unblock} className="h-11 rounded-full border-foreground px-5 sm:h-11">
+      <Button variant="outline" loading={busy} onClick={unblock}>
         Unblock {peerName}
       </Button>
     </div>

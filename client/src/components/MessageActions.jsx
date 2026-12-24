@@ -1,22 +1,24 @@
 import { useState } from "react";
-import { EllipsisIcon, Trash2Icon } from "lucide-react";
+import { ChevronDownIcon, CopyIcon, ForwardIcon, PencilIcon, PlusIcon, ReplyIcon, Trash2Icon } from "lucide-react";
+import EmojiPicker from "./EmojiPicker.jsx";
+import { QUICK_REACTIONS } from "../lib/reactions.js";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@/components/ui/dialog";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
+import { Dialog, DialogClose, DialogDescription, DialogHeader, DialogPopup, DialogTitle } from "@/components/ui/dialog";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 
-const WHY_NOT = {
-  seen: "Already seen",
-  tooLate: "Only within 15 minutes of sending",
-};
-
-// The menu of one of my messages: "Delete for everyone", with a short confirm.
-// Opened from the ⋯ button next to the message (on hover or keyboard focus),
-// or, by the message itself, with a right-click or a long press (`open`).
-// reason: why it can't be deleted now ("seen" | "tooLate"), or null.
-// onDelete: deletes it (the message goes at once; see ConversationView).
-const MessageActions = ({ open, onOpenChange, reason, onDelete, side }) => {
+// A message's menu: react (six quick emoji, + for all), reply, forward, copy,
+// edit, delete. Opened from the arrow that shows on hover or keyboard focus,
+// or, by the message itself, with a right-click or a long press (`open`); it
+// opens beside the bubble (`anchor`). Only the actions that are passed show.
+// canDeleteForAll: "Delete for everyone" too, not only "for me".
+const MessageActions = ({ open, onOpenChange, anchor, isOwn, myReaction, onReact, onReply, onForward, onCopy, onEdit, canDeleteForAll, onDelete }) => {
   const [confirming, setConfirming] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const remove = (forEveryone) => {
+    setConfirming(false);
+    onDelete(forEveryone);
+  };
 
   return (
     <>
@@ -24,51 +26,92 @@ const MessageActions = ({ open, onOpenChange, reason, onDelete, side }) => {
         <MenuTrigger
           render={
             <Button
-              variant="ghost"
+              variant="secondary"
               size="icon-sm"
               aria-label="Message options"
               className={cn(
-                // Beside the message, outside it; shown on hover and keyboard focus
-                // (on touch screens the message opens it with a long press).
-                "absolute top-1/2 -translate-y-1/2 rounded-full text-muted-foreground opacity-0 transition-opacity duration-150",
-                "group-hover/message:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:pointer-events-none motion-reduce:transition-none",
-                side === "left" ? "right-full mr-1" : "left-full ml-1",
+                "absolute top-1/2 -translate-y-1/2 bg-bubble text-muted-foreground opacity-0 shadow-sm transition-opacity duration-150 hover:bg-bubble hover:text-foreground",
+                "group-hover/message:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:hidden motion-reduce:transition-none",
+                isOwn ? "right-full mr-2" : "left-full ml-2",
               )}
             />
           }
         >
-          <EllipsisIcon aria-hidden="true" strokeWidth={1.5} />
+          <ChevronDownIcon aria-hidden="true" />
         </MenuTrigger>
-        <MenuPopup align={side === "left" ? "end" : "start"}>
-          <MenuItem disabled={Boolean(reason)} onClick={() => setConfirming(true)} className="data-disabled:cursor-not-allowed data-disabled:opacity-60">
-            <Trash2Icon aria-hidden="true" strokeWidth={1.5} />
-            <span className="flex flex-col py-1.5">
-              Delete for everyone
-              {reason ? <span className="text-xs text-muted-foreground">{WHY_NOT[reason]}</span> : null}
-            </span>
+        <MenuPopup align={isOwn ? "end" : "start"} anchor={anchor}>
+          {onReact ? (
+            <>
+              <div role="group" aria-label="React" className="flex gap-0.5">
+                {QUICK_REACTIONS.map((emoji) => (
+                  <MenuItem
+                    key={emoji}
+                    aria-label={`React with ${emoji}`}
+                    onClick={() => onReact(emoji)}
+                    className={cn("grid size-11 min-h-0 place-items-center rounded-full p-0 text-2xl", myReaction === emoji && "bg-bubble-own")}
+                  >
+                    {emoji}
+                  </MenuItem>
+                ))}
+                <MenuItem aria-label="More emoji" onClick={() => setPicking(true)} className="grid size-11 min-h-0 place-items-center rounded-full p-0">
+                  <PlusIcon aria-hidden="true" />
+                </MenuItem>
+              </div>
+              <MenuSeparator />
+            </>
+          ) : null}
+          {onReply ? (
+            <MenuItem onClick={onReply}>
+              <ReplyIcon aria-hidden="true" />
+              Reply
+            </MenuItem>
+          ) : null}
+          {onForward ? (
+            <MenuItem onClick={onForward}>
+              <ForwardIcon aria-hidden="true" />
+              Forward
+            </MenuItem>
+          ) : null}
+          {onCopy ? (
+            <MenuItem onClick={onCopy}>
+              <CopyIcon aria-hidden="true" />
+              Copy
+            </MenuItem>
+          ) : null}
+          {onEdit ? (
+            <MenuItem onClick={onEdit}>
+              <PencilIcon aria-hidden="true" />
+              Edit
+            </MenuItem>
+          ) : null}
+          <MenuItem destructive onClick={() => setConfirming(true)}>
+            <Trash2Icon aria-hidden="true" />
+            Delete
           </MenuItem>
         </MenuPopup>
       </Menu>
+
+      {onReact ? <EmojiPicker open={picking} onOpenChange={setPicking} anchor={anchor} onPick={onReact} closeOnPick align={isOwn ? "end" : "start"} /> : null}
+
       <Dialog open={confirming} onOpenChange={setConfirming}>
-        <DialogPopup>
+        <DialogPopup showCloseButton={false} className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle className="font-heading text-3xl font-normal">Delete for everyone?</DialogTitle>
-            <DialogDescription>It disappears from this chat for everyone in it. This can&apos;t be undone.</DialogDescription>
+            <DialogTitle>Delete message?</DialogTitle>
+            <DialogDescription>
+              {canDeleteForAll ? "Deleting for everyone leaves a note that something was deleted." : "It goes only from your chat. Others still have it."}
+            </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" className="min-h-[44px] rounded-full px-5" />}>Cancel</DialogClose>
-            <Button
-              type="button"
-              variant="destructive"
-              className="min-h-[44px] rounded-full px-5"
-              onClick={() => {
-                setConfirming(false);
-                onDelete();
-              }}
-            >
-              Delete
+          <div className="flex flex-col gap-2 px-6 pb-6">
+            {canDeleteForAll ? (
+              <Button variant="destructive" size="lg" onClick={() => remove(true)}>
+                Delete for everyone
+              </Button>
+            ) : null}
+            <Button variant="destructive-outline" size="lg" onClick={() => remove(false)}>
+              Delete for me
             </Button>
-          </DialogFooter>
+            <DialogClose render={<Button variant="ghost" size="lg" />}>Cancel</DialogClose>
+          </div>
         </DialogPopup>
       </Dialog>
     </>

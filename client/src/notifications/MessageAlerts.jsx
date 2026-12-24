@@ -19,8 +19,8 @@ const TYPE_LABELS = { image: "Photo", video: "Video", audio: "Voice message", fi
 const fetchChats = async (myId) => {
   const [chats, groups] = await Promise.all([api.get("/conversations"), api.get("/groups")]);
   return Object.fromEntries([
-    ...chats.data.conversations.map((c) => [c._id, { unreadCount: c.unreadCount ?? 0, peer: c.participants.find((p) => p._id !== myId), mutedUntil: c.mutedUntil }]),
-    ...groups.data.groups.map((g) => [g._id, { unreadCount: g.unreadCount ?? 0, group: g, mutedUntil: g.mutedUntil }]),
+    ...chats.data.conversations.map((c) => [c._id, { unreadCount: c.unreadCount ?? 0, peer: c.participants.find((p) => p._id !== myId), mutedUntil: c.mutedUntil, archivedAt: c.archivedAt }]),
+    ...groups.data.groups.map((g) => [g._id, { unreadCount: g.unreadCount ?? 0, group: g, mutedUntil: g.mutedUntil, archivedAt: g.archivedAt }]),
   ]);
 };
 
@@ -77,7 +77,7 @@ const MessageAlerts = ({ children }) => {
       if (fresh) setChats(fresh);
       chat = fresh?.[update._id];
     }
-    if (isMutedNow(chat?.mutedUntil)) return; // muted: no alert, no sound
+    if (isMutedNow(chat?.mutedUntil) || chat?.archivedAt) return; // muted or archived: no alert, no sound
     const prefs = getNotificationPrefs();
     const inFront = document.visibilityState === "visible" && document.hasFocus();
 
@@ -122,6 +122,9 @@ const MessageAlerts = ({ children }) => {
     const handleMute = ({ conversationId, mutedUntil }) =>
       setChats((prev) => (prev[conversationId] ? { ...prev, [conversationId]: { ...prev[conversationId], mutedUntil } } : prev));
     socket.on("muteChanged", handleMute);
+    const handleFlags = ({ conversationId, archivedAt }) =>
+      setChats((prev) => (prev[conversationId] ? { ...prev, [conversationId]: { ...prev[conversationId], archivedAt } } : prev));
+    socket.on("chatFlagsChanged", handleFlags);
     // A deleted message isn't unread any more (no alert: it's gone).
     const handleDeleted = ({ conversationId, unreadCount }) =>
       setChats((prev) => (prev[conversationId] ? { ...prev, [conversationId]: { ...prev[conversationId], unreadCount } } : prev));
@@ -132,6 +135,7 @@ const MessageAlerts = ({ children }) => {
       socket.off("groupsChanged", handleReconnect);
       socket.off("groupDeleted", handleReconnect);
       socket.off("muteChanged", handleMute);
+      socket.off("chatFlagsChanged", handleFlags);
       socket.off("messageDeleted", handleDeleted);
       socket.off("conversationUpdated", handleUpdate);
       socket.off("conversationRead", handleRead);
@@ -140,7 +144,7 @@ const MessageAlerts = ({ children }) => {
     };
   }, [currentUser._id]);
 
-  const unread = Object.values(chats).reduce((sum, chat) => sum + (chat.unreadCount ?? 0), 0);
+  const unread = Object.values(chats).reduce((sum, chat) => sum + (chat.archivedAt ? 0 : (chat.unreadCount ?? 0)), 0);
   useEffect(() => {
     setAppBadge(unread);
   }, [unread]);

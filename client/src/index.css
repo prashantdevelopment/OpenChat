@@ -1,41 +1,23 @@
 @import "tailwindcss";
-/* Fonts are self-hosted (no request to Google): see design-system/openchat/MASTER.md.
-   Jade: Hanken Grotesk for headings (bold) and text, JetBrains Mono for times
-   and numbers; Noto Sans Devanagari for Hindi. */
-@import "@fontsource-variable/hanken-grotesk";
-@import "@fontsource-variable/hanken-grotesk/wght-italic.css";
-@import "@fontsource-variable/noto-sans-devanagari";
-@import "@fontsource-variable/jetbrains-mono";
+/* Fonts are self-hosted (no request to Google). Anek, by the Indian foundry Ek
+   Type, is drawn as one family for Latin and Devanagari, so Hindi and English
+   in one message look like one voice. Headings use its wide cut.
+   See design-system/openchat/MASTER.md. */
+@import "@fontsource-variable/anek-latin/wdth.css";
+@import "@fontsource-variable/anek-devanagari/wght.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
     --animate-skeleton: skeleton 2s -1s infinite linear;
-    --animate-caret-blink: 1s ease-out infinite caret-blink;
     --animate-toast-success-odd: toast-success-odd 0.32s cubic-bezier(0.5, 1, 0.89, 1);
     --animate-toast-success-even: toast-success-even 0.32s cubic-bezier(0.5, 1, 0.89, 1);
     --animate-toast-error-odd: toast-error-odd 0.28s cubic-bezier(0.5, 1, 0.89, 1);
     --animate-toast-error-even: toast-error-even 0.28s cubic-bezier(0.5, 1, 0.89, 1);
-    --font-heading: 'Hanken Grotesk Variable', 'Noto Sans Devanagari Variable', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
-    --font-sans: 'Hanken Grotesk Variable', 'Noto Sans Devanagari Variable', system-ui, sans-serif;
+    --font-heading: 'Anek Latin Variable', 'Anek Devanagari Variable', system-ui, sans-serif;
+    --font-mono: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+    --font-sans: 'Anek Latin Variable', 'Anek Devanagari Variable', system-ui, sans-serif;
     --ease-out-soft: cubic-bezier(0.32, 0.72, 0, 1);
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar: var(--sidebar);
-    --color-code-highlight: var(--code-highlight);
-    --code-foreground: var(--code-foreground);
-    --color-code: var(--code);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
     --color-secondary-foreground: var(--secondary-foreground);
     --color-secondary: var(--secondary);
     --color-ring: var(--ring);
@@ -60,12 +42,11 @@
     --color-success: var(--success);
     --color-bubble-own-foreground: var(--bubble-own-foreground);
     --color-bubble-own: var(--bubble-own);
-    --color-info-foreground: var(--info-foreground);
-    --color-info: var(--info);
     --color-destructive-foreground: var(--destructive-foreground);
     --color-brand: var(--brand);
-    --color-print: var(--print);
-    --color-print-foreground: var(--print-foreground);
+    --color-canvas: var(--canvas);
+    --color-desk: var(--desk);
+    --color-bubble: var(--bubble);
     --color-stage: var(--stage);
     --color-stage-foreground: var(--stage-foreground);
     --color-brand-foreground: var(--brand-foreground);
@@ -79,14 +60,6 @@
   @keyframes skeleton {
   to {
     background-position: -200% 0;
-        }
-    }
-  @keyframes caret-blink {
-  0%, 70%, to {
-    opacity: 1;
-        }
-  20%, 50% {
-    opacity: 0;
         }
     }
   @keyframes toast-success-odd {
@@ -153,116 +126,135 @@
     }
 }
 
+/* The colours. Teal (default) is OpenChat's own colour.
+   --primary    fills: buttons, badges, the send button (with --primary-foreground)
+   --brand      the same colour dark (or light) enough to be read as text
+   --desk       around the panels on wide screens
+   --canvas     behind the messages, --canvas-line the kolam drawn on it
+   --bubble-own / --bubble   my messages / theirs
+   Every pair of text and surface passes WCAG AA; check it when changing one. */
 :root {
-    /* OpenChat "Jade" light theme (default): a cool white page, jade for the
-       app's own colour (buttons, my messages, unread). Contrast (WCAG) noted
-       per pair; design-system/openchat/MASTER.md */
-    --background: #F5F8F7;      /* cool white */
-    --foreground: #0E1A17;      /* text: 16.7:1 */
+    --background: #FFFFFF;
+    --foreground: #101917;
     --card: #FFFFFF;
-    --card-foreground: #0E1A17;
+    --card-foreground: #101917;
     --popover: #FFFFFF;
-    --popover-foreground: #0E1A17;
-    --primary: #0F766E;         /* jade buttons, white text: 5.5:1 */
-    --primary-foreground: #FFFFFF;
-    --secondary: #E6EEEB;
-    --secondary-foreground: #0E1A17;
-    --muted: #E6EEEB;           /* the other person's bubble, panels */
-    --muted-foreground: #4B5E58; /* 6.5:1 on the page, 5.9:1 on muted */
-    --accent: #EBF2EF;          /* hover */
-    --accent-foreground: #0E1A17;
-    --border: #D6E2DE;          /* hairline rules, decorative only */
-    --input: #7B8F89;           /* form-control borders: 3.2:1 */
-    --ring: #0F766E;            /* focus ring: 5.1:1 */
-    --brand: #0F766E;           /* jade: 5.1:1 on the page */
-    --brand-foreground: #FFFFFF; /* on jade: 5.5:1 */
-    --destructive: #B42318;     /* background, white text: 6.6:1 */
-    --destructive-foreground: #A61B0F; /* error text: 6.4:1 */
-    --success: #15803D;         /* online: 4.8:1 */
+    --popover-foreground: #101917;
+    --secondary: #EFF3F2;
+    --secondary-foreground: #101917;
+    --muted: #EFF3F2;
+    --muted-foreground: #55635F;
+    --accent: #F4F7F6;
+    --accent-foreground: #101917;
+    --border: #DFE6E4;
+    --input: #7B8B87;
+    --destructive: #C9261B;
+    --destructive-foreground: #B3200F;
+    --success: #15803D;
     --success-foreground: #15803D;
-    --info: #0E1A17;
-    --info-foreground: #0E1A17;
-    --warning: #A15C07;
-    --warning-foreground: #8A4E06;
-    --bubble-own: #0F766E;      /* my messages: white text 5.5:1 */
+    --warning: #8A4A10;
+    --warning-foreground: #8A4310;
+    --bubble: #EDF2F0;
     --bubble-own-foreground: #FFFFFF;
-    --radius: 0.5rem;
-    --chart-1: #0F766E;
-    --chart-2: #15803D;
-    --chart-3: #0E1A17;
-    --chart-4: #A15C07;
-    --chart-5: #4B5E58;
-    --code: #E6EEEB;
-    --code-foreground: var(--foreground);
-    --code-highlight: #D6E2DE;
-    --sidebar: #F5F8F7;
-    --sidebar-foreground: #0E1A17;
-    --sidebar-primary: #0F766E;
-    --sidebar-primary-foreground: #FFFFFF;
-    --sidebar-accent: #EBF2EF;
-    --sidebar-accent-foreground: #0E1A17;
-    --sidebar-border: #D6E2DE;
-    --sidebar-ring: #0F766E;
-    --map-land: #E3ECE8;        /* a state with fewer than 5 online */
-    --map-disputed: #D2DED9;    /* small inter-state disputed areas (Survey of India) */
-    --print: #FFFFFF;           /* the small picture in a video call: always light */
-    --print-foreground: #0E1A17;
-    --stage: #000000;           /* video calls: always black */
-    --stage-foreground: #ECEFEE; /* 18.1:1 */
+    --radius: 0.75rem;
+    --stage: #0B0E0D;           /* calls: always dark */
+    --stage-foreground: #EEF2F0;
+    --shadow-color: rgb(10 30 25 / 0.16);
+    --map-land: #E3ECE8;
+    --map-disputed: #D2DED9;
+
+    --primary: #0F766E;
+    --primary-foreground: #FFFFFF;
+    --brand: #0F766E;
+    --brand-foreground: #FFFFFF;
+    --ring: #0F766E;
+    --bubble-own: #0F766E;
+    --canvas: #FFFFFF;
+    --canvas-line: #E8EFED;
+    --desk: #E3ECE9;
+}
+[data-theme="neem"] {
+    --primary: #0F7B4F;
+    --primary-foreground: #FFFFFF;
+    --brand: #0F7B4F;
+    --ring: #0F7B4F;
+    --bubble-own: #0F7B4F;
+    --desk: #E4EEE7;
+}
+[data-theme="chai"] {
+    --primary: #8C4A22;
+    --primary-foreground: #FFFFFF;
+    --brand: #8C4A22;
+    --ring: #8C4A22;
+    --bubble-own: #8C4A22;
+    --desk: #EFE7E0;
+}
+[data-theme="graphite"] {
+    --primary: #2B2F2E;
+    --primary-foreground: #FFFFFF;
+    --brand: #2B2F2E;
+    --ring: #2B2F2E;
+    --bubble-own: #2B2F2E;
+    --desk: #E8EAEA;
 }
 
 .dark {
-    /* "Black" (J3): true black for OLED phones, near-neutral raised surfaces,
-       a bright jade accent, my messages in deep jade (clearly lighter than the page). */
-    --background: #000000;
-    --foreground: #ECEFEE;      /* 18.1:1 */
-    --card: #111213;
-    --card-foreground: #ECEFEE;
-    --popover: #161718;
-    --popover-foreground: #ECEFEE;
-    --primary: #2DD4BF;         /* jade buttons, dark text: 8.8:1 */
-    --primary-foreground: #052420;
-    --secondary: #1C1D1E;
-    --secondary-foreground: #ECEFEE;
-    --muted: #1C1D1E;           /* the other person's bubble: 14.6:1 text */
-    --muted-foreground: #A1ABA7; /* 8.9:1 on the page, 7.2:1 on muted */
-    --accent: #161718;          /* hover */
-    --accent-foreground: #ECEFEE;
-    --border: #232526;
-    --input: #5C6461;           /* 3.5:1 */
-    --ring: #2DD4BF;
-    --brand: #2DD4BF;           /* 11.3:1 on the page */
-    --brand-foreground: #052420; /* on jade: 8.8:1 */
-    --destructive: #B8321D;     /* white text: 6.0:1 */
-    --destructive-foreground: #FF8A70; /* 9.6:1 */
-    --success: #4ADE80;         /* 13:1 */
+    --background: #0B0E0D;
+    --foreground: #EEF2F0;
+    --card: #141817;
+    --card-foreground: #EEF2F0;
+    --popover: #1E2422;
+    --popover-foreground: #EEF2F0;
+    --secondary: #232927;
+    --secondary-foreground: #EEF2F0;
+    --muted: #232927;
+    --muted-foreground: #9FABA7;
+    --accent: #181D1B;
+    --accent-foreground: #EEF2F0;
+    --border: #262D2B;
+    --input: #6A7673;
+    --destructive: #CF3426;
+    --destructive-foreground: #FF8C7C;
+    --success: #4ADE80;
     --success-foreground: #4ADE80;
-    --info: #ECEFEE;
-    --info-foreground: #ECEFEE;
-    --warning: #F2B35C;
-    --warning-foreground: #F2B35C;
-    --bubble-own: #0F766E;      /* white text 5.5:1; 3.8:1 against the page */
+    --warning: #FFA37A;
+    --warning-foreground: #FFA37A;
+    --bubble: #1F2624;
     --bubble-own-foreground: #FFFFFF;
-    --chart-1: #2DD4BF;
-    --chart-2: #4ADE80;
-    --chart-3: #ECEFEE;
-    --chart-4: #F2B35C;
-    --chart-5: #A1ABA7;
-    --code: #1C1D1E;
-    --code-foreground: var(--foreground);
-    --code-highlight: #232526;
-    --sidebar: #000000;
-    --sidebar-foreground: #ECEFEE;
-    --sidebar-primary: #2DD4BF;
-    --sidebar-primary-foreground: #052420;
-    --sidebar-accent: #161718;
-    --sidebar-accent-foreground: #ECEFEE;
-    --sidebar-border: #232526;
-    --sidebar-ring: #2DD4BF;
-    --map-land: #131515;
-    --map-disputed: #0C0E0E;
-    --print: #FFFFFF;
-    --print-foreground: #0E1A17;
+    --shadow-color: rgb(0 0 0 / 0.5);
+    --map-land: #1E2422;
+    --map-disputed: #101514;
+
+    --primary: #2DD4BF;
+    --primary-foreground: #05231F;
+    --brand: #2DD4BF;
+    --brand-foreground: #05231F;
+    --ring: #2DD4BF;
+    --bubble-own: #0F766E;
+    --desk: #000000;
+    --canvas: #0B0E0D;
+    --canvas-line: #1A201E;
+}
+.dark[data-theme="neem"] {
+    --primary: #43C98A;
+    --primary-foreground: #06210F;
+    --brand: #43C98A;
+    --ring: #43C98A;
+    --bubble-own: #0F6B45;
+}
+.dark[data-theme="graphite"] {
+    --primary: #E4E8E6;
+    --primary-foreground: #141817;
+    --brand: #E4E8E6;
+    --ring: #E4E8E6;
+    --bubble-own: #404645;
+}
+.dark[data-theme="chai"] {
+    --primary: #E5A57C;
+    --primary-foreground: #2B1306;
+    --brand: #E8AF8A;
+    --ring: #E8AF8A;
+    --bubble-own: #7A401D;
 }
 
 @layer base {
@@ -291,14 +283,14 @@
   body {
     @apply bg-background font-sans text-base leading-normal text-foreground antialiased;
   }
-  h1, h2, h3 {
-    @apply font-heading font-bold tracking-tight;
+  /* Headings: Anek's wide, heavy cut. (:where keeps it weaker than any class.) */
+  h1, h2, h3, .font-heading {
+    @apply font-heading;
   }
-  /* Names and titles set in the heading face are bold too, unless a class
-     says otherwise (:where keeps this weaker than any font-* class). Italic
-     lines in it (call status, "writing…") stay regular. */
-  :where(.font-heading:not(.italic)) {
+  :where(h1, h2, h3, .font-heading) {
     font-weight: 700;
+    font-stretch: 108%;
+    letter-spacing: -0.015em;
   }
   code, kbd, samp, pre {
     font-family: var(--font-mono);
@@ -308,7 +300,7 @@
   input:not([type="checkbox"], [type="radio"]), select, textarea {
     /* max-w-full: a <select> grows to its longest option ("Dadra and Nagar
        Haveli and Daman and Diu"), which overflowed 360px phones. */
-    @apply max-w-full rounded-md border border-input bg-background px-3 py-2;
+    @apply max-w-full rounded-lg border border-input bg-background px-3 py-2;
   }
   /* The open list of a <select> (state picker): browsers paint it with the
      select's own background, which is transparent here, so in the dark theme
@@ -324,7 +316,7 @@
     @apply cursor-pointer rounded-md border border-input bg-background px-3 py-1.5 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60;
   }
   a {
-    @apply text-primary underline underline-offset-2;
+    @apply text-foreground underline decoration-primary decoration-2 underline-offset-3;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
@@ -351,51 +343,62 @@
   }
 }
 
-/* The text field: a line to write on, like the chat composer.
-   Focus draws the line in ink and thickens it; an error (aria-invalid, set by
-   FormField) turns it red. Every colour pair is 3:1 or more on the page. */
+/* The text field: a filled, rounded box. Its border is 3:1 on the page; focus
+   doubles it in the ring colour; an error (aria-invalid, set by FormField)
+   turns it red. */
 @utility field {
-  @apply h-11 w-full max-w-full rounded-none border-0 border-b border-input bg-transparent px-0 py-2 text-base text-foreground;
+  @apply h-12 w-full max-w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-base text-foreground;
   &:focus-visible {
     outline: none;
-    border-bottom-color: var(--foreground);
-    box-shadow: 0 1px 0 0 var(--foreground);
+    border-color: var(--ring);
+    box-shadow: inset 0 0 0 1px var(--ring);
   }
   &[aria-invalid="true"] {
     border-color: var(--destructive-foreground);
   }
 }
 
-/* Keyboard focus on the inputs drawn as a plain ink line (composer, people
-   search, Discover filter): the line turns focus-ring red and 2px thick.
-   On a wrapper, when the wrapper draws the line (the search box). */
-@utility focus-line {
-  &:focus-visible,
-  &:has(:focus-visible) {
-    border-bottom-color: var(--ring);
-    box-shadow: 0 1px 0 0 var(--ring);
+/* Behind the messages: a kolam, the line-and-dot pattern drawn at South Indian
+   doorsteps (public/kolam.svg), drawn only when it is chosen as the
+   wallpaper. */
+@utility kolam {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--canvas);
+  :root[data-wallpaper="kolam"] &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--canvas-line);
+    mask: url("/kolam.svg") 0 0 / 176px 176px;
   }
+}
+
+/* The bottom of a phone's screen: clear of its home bar. */
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 /* An on/off switch drawn on a real checkbox (role="switch" in the markup),
    so the keyboard, screen readers and forms keep working. The knob is a
-   background circle that slides; on = the brand red track. Border and
-   knob are 3:1 or more against the paper. */
+   background circle that slides; on = the theme's colour. Border and
+   knob are 3:1 or more against the page. */
 @utility switch {
-  --knob: var(--foreground);
+  --knob: var(--muted-foreground);
   appearance: none;
   flex: none;
   width: 2.75rem;
   height: 1.5rem;
-  border: 1px solid var(--foreground);
+  border: 1px solid var(--input);
   border-radius: 999px;
   cursor: pointer;
   background: radial-gradient(circle, var(--knob) 0 7px, transparent 7.5px) no-repeat 2px 50% / 18px 18px;
   transition: background-position 200ms var(--ease-out-soft), background-color 200ms var(--ease-out-soft);
   &:checked {
-    --knob: var(--brand-foreground);
-    border-color: var(--brand);
-    background-color: var(--brand);
+    --knob: var(--primary-foreground);
+    border-color: var(--primary-foreground);
+    background-color: var(--primary);
     background-position: calc(100% - 2px) 50%;
   }
   &:disabled {

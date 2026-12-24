@@ -16,7 +16,7 @@ import Avatar from "../components/Avatar.jsx";
 import ViewableAvatar from "../components/PhotoViewer.jsx";
 import PasskeySettings from "../components/PasskeySettings.jsx";
 import { makeAvatar } from "../lib/images.js";
-import Masthead from "../components/Masthead.jsx";
+import AppFrame from "../components/AppFrame.jsx";
 import PageMeta from "../components/PageMeta.jsx";
 import { Button } from "@/components/ui/button";
 import { displayName } from "../lib/people.js";
@@ -850,9 +850,8 @@ const AccountSection = () => {
 };
 
 const Settings = () => (
-  <div className="min-h-dvh bg-background">
+  <AppFrame>
     <PageMeta title="Settings" noindex />
-    <Masthead discover={false} />
     <main id="main" className="mx-auto max-w-5xl px-5 pt-10 pb-16 md:px-10 md:pt-14">
       <p className="font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">Your account</p>
       <h1 className="mt-2 mb-8 text-[2.5rem] leading-none md:mb-10 md:text-[4.5rem]">Settings</h1>
@@ -864,7 +863,7 @@ const Settings = () => (
       <AppSection />
       <AccountSection />
     </main>
-  </div>
+  </AppFrame>
 );
 
 export default Settings;

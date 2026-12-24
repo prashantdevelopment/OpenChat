@@ -144,6 +144,17 @@ describe("muting", () => {
         expect(pushesTo(bob)).toHaveLength(0);
     });
 
+    it("an archived chat: no pushes for the one who archived it", async () => {
+        const archive = (on) => request(app).put(`/api/conversations/${groupId}/archive`).set("Cookie", bob.cookie).send({ on });
+        await archive(true).expect(200);
+        const a = await connectAs(alice);
+        await sendIn(a, groupId, { epoch: 1 });
+        await settle();
+        expect(pushesTo(bob)).toHaveLength(0);
+        expect(pushesTo(carol)).toHaveLength(1);
+        await archive(false).expect(200);
+    });
+
     it("1 week, always, unmute; only valid durations; only in my own chats", async () => {
         const week = (await mute(bob, groupId, "1w").expect(200)).body.mutedUntil;
         expect(Math.round((new Date(week) - Date.now()) / 86_400_000)).toBe(7);

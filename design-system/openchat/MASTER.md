@@ -13,7 +13,18 @@
 
 ---
 
-## OpenChat decisions — "Jade" (chosen 2026-10-01; these override everything below)
+## OpenChat decisions — "Kolam" (2026-12-24; these override everything below)
+
+All the features of the big chat apps, but a look that is recognisably OpenChat's. Not to do: a coloured header band over the list, filter chips, ticks, a patterned wallpaper by default, bubbles with the time inside. No yellow, red or blue as theme colours (red only for deleting and ending a call).
+
+- **Mark:** one unbroken kolam line round a dot; its corner is repeated on avatars (round, bottom-left drawn out) and on the last bubble of a group. Groups are rounded squares.
+- **Colour:** teal `#0F766E` (dark `#2DD4BF`), white page, tinted desk around the panels on wide screens. Tokens and themes (teal, neem, chai, graphite) in `client/src/index.css`; text pairs pass WCAG AA.
+- **Type:** Anek Latin and Anek Devanagari (one family for both scripts); wide and bold for titles, sentence case everywhere, no monospaced capitals.
+- **List:** search and logo on top, who is online now, the title is the filter (Chats / Unread / Groups), the time follows the message, "Seen" in words.
+- **Chat:** mine solid teal with white text, theirs grey, no shadows; time and "Seen" under the last message of a group; the composer is one piece.
+- **Phones first:** places in a floating bar with "New chat" beside it, touch targets of 44px, swipe to reply, long press for the menu, double tap for a heart.
+
+## Earlier: "Jade" (chosen 2026-10-01; still used by pages not yet redone)
 
 "Ink & Paper" (below) read too much like Claude: warm cream paper, a serif for headings and a terracotta red. Two rounds of directions on a comparison page (https://claude.ai/artifact/5Ysyp3CDxBkvUP9Vf2bqT4); the user chose **Jade for light** and **J3 Black for dark**, with headings in the app's own sans.
 
