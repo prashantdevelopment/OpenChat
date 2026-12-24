@@ -12,7 +12,7 @@ import User from "./models/user.model.js";
 import { isOnline, socketClosed, socketOpened } from "./presence.js";
 import { markOffline, markOnline, statePresenceSnapshot } from "./statePresence.js";
 import { createMessage, deleteMessage, editMessage, hideMessage, setReaction } from "./services/message.service.js";
-import registerCallHandlers from "./calls.js";
+import registerCallHandlers, { createEndedCalls } from "./calls.js";
 import { createRingingCalls } from "./services/ringingCalls.service.js";
 import registerGroupEvents from "./groupSockets.js";
 import { createGroupCalls } from "./groupCalls.js";
@@ -71,7 +71,7 @@ const clientAddress = (socket) => {
 // at most this often, and only when they changed.
 // pushThrottleMs: at most one message push per chat this often (tests: short).
 const STATE_PRESENCE_ROOM = "state-presence";
-const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceIntervalMs = 3000, pushThrottleMs = 10_000, callRingMs = 35_000 } = {}) => {
+const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceIntervalMs = 3000, pushThrottleMs = 10_000, callRingMs = 35_000, groupCallGraceMs } = {}) => {
     const io = new Server(httpServer, {
         cors: {
             origin: CLIENT_URL,
@@ -101,7 +101,8 @@ const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceI
     const pushNewMessage = createMessagePush({ hasVisibleApp, throttleMs: pushThrottleMs });
     const ringingCalls = createRingingCalls({ hasVisibleApp, ringMs: callRingMs });
     const stopGroupEvents = registerGroupEvents(io, { userRoom, hasVisibleApp });
-    const groupCalls = createGroupCalls({ io, userRoom, hasVisibleApp });
+    const endedCalls = createEndedCalls();
+    const groupCalls = createGroupCalls({ io, userRoom, hasVisibleApp, graceMs: groupCallGraceMs, endedCalls });
     // Muted or unmuted in one tab: the others know (no alerts for it).
     const onMuteChanged = ({ userId, conversationId, mutedUntil }) => io.to(userRoom(userId)).emit("muteChanged", { conversationId, mutedUntil });
     muteEvents.on("changed", onMuteChanged);
@@ -229,7 +230,11 @@ const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceI
         if (typeof tabId === "string" && /^[\w-]{8,64}$/.test(tabId)) {
             socket.data.tabId = tabId;
             io.in(userRoom(socket.userId)).fetchSockets()
-                .then((sockets) => sockets.forEach((other) => { if (other.id !== socket.id && other.data.tabId === tabId) other.disconnect(true); }))
+                .then((sockets) => sockets.forEach((other) => {
+                    if (other.id === socket.id || other.data.tabId !== tabId) return;
+                    other.data.replaced = true; // a group call keeps its place for the new one
+                    other.disconnect(true);
+                }))
                 .catch(() => {});
         }
         socket.on("appVisible", (visible) => {
@@ -501,7 +506,7 @@ const createSocketServer = (httpServer, { presenceGraceMs = 5000, statePresenceI
             }
         });
 
-        registerCallHandlers(io, socket, { userRoom, replyWithError, ringingCalls });
+        registerCallHandlers(io, socket, { userRoom, replyWithError, ringingCalls, endedCalls });
         groupCalls.register(socket, { replyWithError });
         // Opened from a call notification (or just now): a call still ringing
         // for this user rings here too.

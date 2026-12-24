@@ -31,10 +31,15 @@ export const readText = ({ ciphertext }) => {
     return bytes.subarray(0, bytes.length - 16).toString();
 };
 
-// Fresh, empty test database for each test file.
+// Fresh, empty test database for each test file. Connecting starts building the
+// indexes; dropping the database takes them away again. So they are built once
+// more and waited for: a test must not run before "unique" is enforced.
 export const connectTestDb = async () => {
     await mongoose.connect(process.env.MONGO_URI);
+    const models = Object.values(mongoose.models);
+    await Promise.allSettled(models.map((model) => model.init()));
     await mongoose.connection.dropDatabase();
+    await Promise.all(models.map((model) => model.createIndexes()));
 };
 
 export const disconnectTestDb = async () => {

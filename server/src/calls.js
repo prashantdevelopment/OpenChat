@@ -37,7 +37,28 @@ export const checkCallId = (callId) => {
     return callId;
 };
 
-const registerCallHandlers = (io, socket, { userRoom, replyWithError, ringingCalls }) => {
+// Calls that someone ended, for a while. A connected call isn't hung up when a
+// network fails, so an app that was offline meanwhile tries to reconnect to a
+// call that is over: it is told then. Only people in the conversation get as
+// far as writing here, so nobody can end (or probe) another chat's call.
+const REMEMBER_ENDED_MS = 6 * 60 * 60 * 1000;
+export const createEndedCalls = () => {
+    const ended = new Map(); // "chatId/callId" -> when to forget (oldest first)
+    const key = (chatId, callId) => `${chatId}/${callId}`;
+    return {
+        add: (chatId, callId) => {
+            const now = Date.now();
+            for (const [old, until] of ended) {
+                if (until > now) break;
+                ended.delete(old);
+            }
+            ended.set(key(chatId, callId), now + REMEMBER_ENDED_MS);
+        },
+        has: (chatId, callId) => ended.has(key(chatId, callId)),
+    };
+};
+
+const registerCallHandlers = (io, socket, { userRoom, replyWithError, ringingCalls, endedCalls }) => {
     // The conversation (the user must be in it) and the other participant.
     // No call signal crosses a block, so blocking also ends a ringing call.
     const callPeer = async (conversationId) => {
@@ -112,6 +133,10 @@ const registerCallHandlers = (io, socket, { userRoom, replyWithError, ringingCal
         else if (request === true) payload.request = true;
         else throw new AppError("Nothing to restart with", 400);
         const { conversation, peerId } = await callPeer(conversationId);
+        if (endedCalls.has(conversation._id, callId)) {
+            socket.emit("callEnded", { callId, conversationId: conversation._id, reason: "ended" });
+            return;
+        }
         io.to(userRoom(peerId)).emit("callRestart", { ...payload, conversationId: conversation._id });
     });
 
@@ -122,6 +147,7 @@ const registerCallHandlers = (io, socket, { userRoom, replyWithError, ringingCal
         }
         const { conversation, peerId } = await callPeer(conversationId);
         ringingCalls.ended(callId, socket.userId);
+        endedCalls.add(conversation._id, callId);
         io.to(userRoom(peerId)).emit("callEnded", { callId, conversationId: conversation._id, reason });
         // Declining in one tab stops the ringing in the others.
         socket.to(userRoom(socket.userId)).emit("callHandledElsewhere", { callId });

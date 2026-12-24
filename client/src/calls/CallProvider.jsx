@@ -7,10 +7,14 @@ import { decryptMessage, encryptMessage } from "../crypto/messages.js";
 import { checkPeerKey } from "../crypto/keyPins.js";
 import { CallContext } from "./CallContext.js";
 import CallOverlay from "./CallOverlay.jsx";
-import { CAMERA, groupCallState, loadIceServers } from "./media.js";
+import { groupCallState, loadIceServers, mayRestart } from "./media.js";
+import { MEDIA_PROBLEMS, createLocalMedia } from "./localMedia.js";
+import { useRinging } from "./useRinging.js";
+import { useWakeLock } from "./useWakeLock.js";
 import { displayName } from "../lib/people.js";
+import { toastManager } from "@/components/ui/toast";
 
-const ENDED_VISIBLE_MS = 3000;
+const ENDED_VISIBLE_MS = 5000; // time for "Call again"
 // Nobody answers within 30s: the caller gives up ("No answer", a missed call
 // for the other side). The callee stops ringing a bit later by itself, in
 // case the caller's tab closed without saying so.
@@ -18,9 +22,14 @@ const RING_TIMEOUT_MS = 30_000;
 const INCOMING_TIMEOUT_MS = 45_000;
 // A connected call whose network drops (the phone put the app in the
 // background, WiFi → mobile data) isn't hung up: it says "Reconnecting…" and
-// the two browsers look for a new route (ICE restart). Only if that doesn't
-// work within this time does the call end.
-const RECONNECT_GRACE_MS = 30_000;
+// the two browsers look for a new route (ICE restart) again and again. Only a
+// person ends the call. (Someone who hung up while the other was offline: the
+// server remembers and says so when the other tries to reconnect.)
+const RETRY_MS = 8000;
+// Answered, but no route was ever found: that call didn't work.
+const FIRST_CONNECT_MS = 30_000;
+// Nothing is on until it was opened; they say what theirs is.
+const START = { muted: false, cameraOff: true, sharing: false, mirrored: true, peerCameraOff: true, peerSharing: false };
 // "disconnected" often comes back by itself within a few seconds; "failed" doesn't.
 const DISCONNECTED_WAIT_MS = 3000;
 
@@ -28,21 +37,28 @@ const DISCONNECTED_WAIT_MS = 3000;
 // browsers (WebRTC, encrypted with DTLS-SRTP). The server only relays the
 // "signals" (offer, answer, network candidates), and those are encrypted here
 // with the conversation key: the server can't read them or swap in its own
-// keys. "Muted" and "camera off" travel over a WebRTC data channel, straight
-// between the browsers too.
+// keys. "Muted", "camera off" and "sharing" travel over a WebRTC data channel,
+// straight between the browsers too.
+// Every call carries a video track (black while no camera is on, see
+// localMedia.js), so a voice call becomes a video call when either person
+// turns their camera on or shares their screen; nobody else's camera starts.
 //
 // call: null, or { callId, conversationId, peer, media: "audio" | "video",
 // direction: "outgoing" | "incoming", status: "calling" | "ringing" |
 // "connecting" | "connected" | "ended", endReason, connectedAt, muted,
-// cameraOff, peerMuted, peerCameraOff, canSwitchCamera, localStream, remoteStream,
+// cameraOff, sharing, mirrored, canSwitchCamera, localStream (my picture, null
+// without one), peerMuted, peerCameraOff, peerSharing, remoteStream,
 // reconnecting }
+const isAnswered = (call) => call.status === "connecting" || call.status === "connected";
+
 const CallProvider = ({ children }) => {
   const { currentUser, privateKey } = useAuth();
   const [call, setCall] = useState(null);
   const callRef = useRef(null); // the same call, for socket and WebRTC handlers
   const peerConnection = useRef(null);
   const stateChannel = useRef(null);
-  const localStream = useRef(null);
+  const localMedia = useRef(null); // my microphone, camera and screen (localMedia.js)
+  const senders = useRef({}); // { audio, video }: what sends my voice and my picture
   const remoteAudio = useRef(null);
   const pendingCandidates = useRef([]);
   const incomingOffer = useRef(null);
@@ -52,8 +68,9 @@ const CallProvider = ({ children }) => {
   const endedTimer = useRef(null);
   const ringTimer = useRef(null);
   const offerSent = useRef(false); // the other side was really called: worth a call record
-  const reconnectTimer = useRef(null); // gives up reconnecting after RECONNECT_GRACE_MS
+  const firstConnectTimer = useRef(null); // gives up after FIRST_CONNECT_MS
   const restartTimer = useRef(null); // the next ICE restart
+  const lastRestart = useRef({}); // see mayRestart
 
   const update = (changes) => {
     callRef.current = changes === null ? null : { ...callRef.current, ...changes };
@@ -65,11 +82,11 @@ const CallProvider = ({ children }) => {
   // Throws if the signal was changed on the way (AES-GCM checks it).
   const open = async (current, signal) => JSON.parse(await decryptMessage(await keyFor(current), signal, current.peer._id));
 
-  // Tell the other browser whether I'm muted / my camera is off.
+  // Tell the other browser whether I'm muted, my camera is off or I share.
   const shareState = () => {
     const current = callRef.current;
     if (stateChannel.current?.readyState === "open" && current) {
-      stateChannel.current.send(JSON.stringify({ muted: current.muted, cameraOff: current.cameraOff }));
+      stateChannel.current.send(JSON.stringify({ muted: current.muted, cameraOff: current.cameraOff, sharing: current.sharing }));
     }
   };
 
@@ -78,8 +95,14 @@ const CallProvider = ({ children }) => {
     channel.onopen = shareState;
     channel.onmessage = (event) => {
       try {
-        const { muted, cameraOff } = JSON.parse(event.data);
-        update({ peerMuted: Boolean(muted), peerCameraOff: Boolean(cameraOff) });
+        const { muted, cameraOff, sharing } = JSON.parse(event.data);
+        update({
+          peerMuted: Boolean(muted),
+          peerCameraOff: Boolean(cameraOff),
+          peerSharing: Boolean(sharing),
+          // Their picture turns a voice call into a video call.
+          ...(cameraOff && !sharing ? {} : { media: "video" }),
+        });
       } catch {
         // Ignore anything that isn't our small state message.
       }
@@ -88,14 +111,15 @@ const CallProvider = ({ children }) => {
 
   const cleanUp = () => {
     clearTimeout(ringTimer.current);
-    clearTimeout(reconnectTimer.current);
+    clearTimeout(firstConnectTimer.current);
     clearTimeout(restartTimer.current);
     stateChannel.current?.close();
     stateChannel.current = null;
     peerConnection.current?.close();
     peerConnection.current = null;
-    localStream.current?.getTracks().forEach((track) => track.stop()); // mic and camera lights off
-    localStream.current = null;
+    localMedia.current?.close(); // mic and camera lights off
+    localMedia.current = null;
+    senders.current = {};
     if (remoteAudio.current) remoteAudio.current.srcObject = null;
     pendingCandidates.current = [];
     incomingOffer.current = null;
@@ -148,17 +172,27 @@ const CallProvider = ({ children }) => {
       told = socket
         .timeout(3000)
         .emitWithAck("endCall", { conversationId: current.conversationId, callId: current.callId, reason })
-        .catch(() => {});
+        // Offline: said as soon as the connection is back.
+        .catch(() => void socket.emit("endCall", { conversationId: current.conversationId, callId: current.callId, reason }));
     }
     finish(shownReason);
     return told;
   };
 
-  const openMedia = async (media) => {
-    localStream.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: media === "video" ? CAMERA : false });
-    const cameras = media === "video" ? (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput") : [];
-    update({ localStream: localStream.current, canSwitchCamera: cameras.length > 1 });
-    return localStream.current;
+  // Opens my microphone (and camera). Resolves to false if the
+  // call ended meanwhile (everything just opened is closed again).
+  const openMedia = async (video) => {
+    const media = createLocalMedia({
+      onTrack: (track) => senders.current[track?.kind ?? "video"]?.replaceTrack(track),
+      onChange: (changes) => {
+        if (localMedia.current !== media) return;
+        update({ ...changes, ...(changes.cameraOff && !changes.sharing ? {} : { media: "video" }) });
+        shareState();
+      },
+      onProblem: (kind) => toastManager.add({ type: "error", ...MEDIA_PROBLEMS[kind] }),
+    });
+    localMedia.current = media;
+    return media.open({ video });
   };
 
   const createPeerConnection = (current, iceServers) => {
@@ -179,7 +213,7 @@ const CallProvider = ({ children }) => {
       const state = pc.connectionState;
       if (state === "connected") {
         clearTimeout(ringTimer.current);
-        clearTimeout(reconnectTimer.current);
+        clearTimeout(firstConnectTimer.current);
         clearTimeout(restartTimer.current);
         const now = callRef.current;
         if (now && (now.status !== "connected" || now.reconnecting)) {
@@ -189,24 +223,32 @@ const CallProvider = ({ children }) => {
         connectionLost(pc);
       }
     };
-    localStream.current.getTracks().forEach((track) => pc.addTrack(track, localStream.current));
+    const { stream, audio, video } = localMedia.current.tracks();
+    senders.current = { audio: pc.addTrack(audio, stream), video: video ? pc.addTrack(video, stream) : null };
     peerConnection.current = pc;
     return pc;
   };
 
-  // A new route for a call that was connected (ICE restart). Only the caller
-  // makes the new offer (both doing it at once would clash); the callee asks
-  // the caller to.
+  // A new route for an answered call (ICE restart). Only the caller makes the
+  // new offer (both doing it at once would clash); the callee asks the caller
+  // to. Tried again until the call is connected or someone ends it.
   const restartConnection = async () => {
+    clearTimeout(restartTimer.current);
     const current = callRef.current;
     const pc = peerConnection.current;
-    if (!current || !pc || current.status === "ended" || !current.connectedAt) return;
+    if (!current || !pc || pc.connectionState === "connected" || !isAnswered(current)) return;
+    restartTimer.current = setTimeout(restartConnection, RETRY_MS);
+    if (!socket.connected || !mayRestart(lastRestart.current)) return; // offline: resume() goes on
     const target = { conversationId: current.conversationId, callId: current.callId };
     if (current.direction !== "outgoing") {
       socket.emit("callRestart", { ...target, request: true });
       return;
     }
     try {
+      // Relay credentials run out: a long call needs new ones.
+      const iceServers = await loadIceServers(pc.getConfiguration().iceServers);
+      if (pc !== peerConnection.current) return; // ended meanwhile
+      pc.setConfiguration({ iceServers });
       const offer = await pc.createOffer({ iceRestart: true });
       await pc.setLocalDescription(offer);
       socket.emit("callRestart", { ...target, description: await seal(current, { type: offer.type, sdp: offer.sdp }) });
@@ -215,25 +257,21 @@ const CallProvider = ({ children }) => {
     }
   };
 
-  // The network under a call dropped. Before it ever connected, that's a
-  // failed call; after, keep it and try new routes for a while.
+  // The network under a call dropped: keep the call and look for a new route.
   const connectionLost = (pc) => {
     const current = callRef.current;
-    if (!current || current.status === "ended") return;
-    if (!current.connectedAt) {
-      if (pc.connectionState === "failed") hangUp("failed");
-      return;
-    }
-    if (!current.reconnecting) {
-      update({ reconnecting: true });
-      clearTimeout(reconnectTimer.current);
-      reconnectTimer.current = setTimeout(() => {
-        const now = callRef.current;
-        if (now?.callId === current.callId && now.reconnecting && now.status !== "ended") hangUp("failed", "lost");
-      }, RECONNECT_GRACE_MS);
-    }
+    if (!current || !isAnswered(current)) return;
+    if (current.connectedAt && !current.reconnecting) update({ reconnecting: true });
     clearTimeout(restartTimer.current);
     restartTimer.current = setTimeout(restartConnection, pc.connectionState === "failed" ? 0 : DISCONNECTED_WAIT_MS);
+  };
+  // Answered: now the two browsers have to find each other.
+  const limitFirstConnect = (callId) => {
+    clearTimeout(firstConnectTimer.current);
+    firstConnectTimer.current = setTimeout(() => {
+      const now = callRef.current;
+      if (now?.callId === callId && isAnswered(now) && !now.connectedAt) hangUp("failed");
+    }, FIRST_CONNECT_MS);
   };
 
   const addCandidate = async (candidate) => {
@@ -247,11 +285,11 @@ const CallProvider = ({ children }) => {
     for (const candidate of waiting) await peerConnection.current?.addIceCandidate(candidate);
   };
 
-  // A blocked mic/camera or a signal that doesn't decrypt ends the call with a reason.
+  // A blocked microphone or a signal that doesn't decrypt ends the call with a reason.
   const failWith = (error) => {
     console.error("Call failed:", error);
     const blocked = error?.name === "NotAllowedError";
-    hangUp("failed", blocked ? (callRef.current?.media === "video" ? "camera" : "microphone") : "failed");
+    hangUp("failed", blocked ? "microphone" : "failed");
   };
 
   const startCall = async ({ conversationId, peer, media = "audio" }) => {
@@ -266,8 +304,7 @@ const CallProvider = ({ children }) => {
       media,
       direction: "outgoing",
       status: "calling",
-      muted: false,
-      cameraOff: false,
+      ...START,
     });
     const current = callRef.current;
     try {
@@ -277,13 +314,8 @@ const CallProvider = ({ children }) => {
         return;
       }
       // Both at once: the relay credentials while the microphone opens.
-      const [iceServers] = await Promise.all([loadIceServers(), openMedia(media)]);
-      // Hung up meanwhile: release the microphone/camera just opened, nothing else.
-      if (callRef.current?.callId !== current.callId || callRef.current.status === "ended") {
-        localStream.current?.getTracks().forEach((track) => track.stop());
-        localStream.current = null;
-        return;
-      }
+      const [iceServers, isOpen] = await Promise.all([loadIceServers(), openMedia(media === "video")]);
+      if (!isOpen || callRef.current?.callId !== current.callId || callRef.current.status === "ended") return; // hung up meanwhile
       const pc = createPeerConnection(current, iceServers);
       attachStateChannel(pc.createDataChannel("call-state"));
       const offer = await pc.createOffer();
@@ -304,7 +336,8 @@ const CallProvider = ({ children }) => {
     }
   };
 
-  const acceptCall = async () => {
+  // camera: false answers a video call with my camera off.
+  const acceptCall = async ({ camera = true } = {}) => {
     const current = callRef.current;
     // The offer is taken now: the call can end while the browser asks for the
     // microphone (the caller hangs up), and ending clears it.
@@ -314,13 +347,8 @@ const CallProvider = ({ children }) => {
     if ((await peerKeyCheck.current) === "changed") return; // already ended (see handleIncoming)
     update({ status: "connecting" });
     try {
-      const [iceServers] = await Promise.all([loadIceServers(), openMedia(current.media)]);
-      // Ended meanwhile: release the microphone/camera just opened, nothing else.
-      if (callRef.current?.callId !== current.callId || callRef.current.status === "ended") {
-        localStream.current?.getTracks().forEach((track) => track.stop());
-        localStream.current = null;
-        return;
-      }
+      const [iceServers, isOpen] = await Promise.all([loadIceServers(), openMedia(current.media === "video" && camera)]);
+      if (!isOpen || callRef.current?.callId !== current.callId || callRef.current.status === "ended") return; // ended meanwhile
       const pc = createPeerConnection(current, iceServers);
       await pc.setRemoteDescription(await open(current, offer));
       await flushCandidates();
@@ -328,6 +356,7 @@ const CallProvider = ({ children }) => {
       await pc.setLocalDescription(answer);
       const encryptedAnswer = await seal(current, { type: answer.type, sdp: answer.sdp });
       socket.emit("answerCall", { conversationId: current.conversationId, callId: current.callId, answer: encryptedAnswer });
+      limitFirstConnect(current.callId);
     } catch (error) {
       failWith(error);
     }
@@ -339,6 +368,7 @@ const CallProvider = ({ children }) => {
     const current = callRef.current;
     if (!current) return;
     if (current.status === "ended") {
+      clearTimeout(endedTimer.current);
       update(null);
       return;
     }
@@ -347,45 +377,17 @@ const CallProvider = ({ children }) => {
 
   const toggleMute = () => {
     const muted = !callRef.current?.muted;
-    localStream.current?.getAudioTracks().forEach((track) => {
-      track.enabled = !muted;
-    });
+    localMedia.current?.setMuted(muted);
     update({ muted });
     shareState();
   };
 
-  // Camera off: the track sends black frames; the other side shows my photo instead.
-  const toggleCamera = () => {
-    const cameraOff = !callRef.current?.cameraOff;
-    localStream.current?.getVideoTracks().forEach((track) => {
-      track.enabled = !cameraOff;
-    });
-    update({ cameraOff });
-    shareState();
-  };
+  const toggleCamera = () => localMedia.current?.toggleCamera();
+  const switchCamera = () => localMedia.current?.switchCamera();
+  const toggleScreen = () => localMedia.current?.toggleScreen();
 
-  // Next camera (front/back on phones). replaceTrack swaps what is sent
-  // without setting up the call again.
-  const switchCamera = async () => {
-    const stream = localStream.current;
-    const oldTrack = stream?.getVideoTracks()[0];
-    const sender = peerConnection.current?.getSenders().find((s) => s.track?.kind === "video");
-    if (!oldTrack || !sender) return;
-    try {
-      const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
-      const index = cameras.findIndex((camera) => camera.deviceId === oldTrack.getSettings().deviceId);
-      const next = cameras[(index + 1) % cameras.length];
-      const [newTrack] = (await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: next.deviceId } } })).getVideoTracks();
-      newTrack.enabled = !callRef.current.cameraOff;
-      await sender.replaceTrack(newTrack);
-      stream.removeTrack(oldTrack);
-      oldTrack.stop();
-      stream.addTrack(newTrack);
-      update({ localStream: new MediaStream(stream.getTracks()) }); // new object: the preview updates
-    } catch (error) {
-      console.error("Could not switch camera:", error);
-    }
-  };
+  useRinging(call?.status === "ringing" ? "incoming" : call?.status === "calling" && call.ringing ? "outgoing" : null);
+  useWakeLock(Boolean(call) && call.status !== "ended" && call.status !== "ringing");
 
   // Signals from the other side.
   useEffect(() => {
@@ -402,7 +404,7 @@ const CallProvider = ({ children }) => {
       clearTimeout(endedTimer.current);
       incomingOffer.current = offer;
       callRef.current = null;
-      update({ callId, conversationId, peer: from, media, direction: "incoming", status: "ringing", muted: false, cameraOff: false });
+      update({ callId, conversationId, peer: from, media, direction: "incoming", status: "ringing", ...START });
       // A key this device doesn't know for them: the call ends with that reason.
       peerKeyCheck.current = checkPeerKey(currentUser._id, from._id, from.publicKey).then((status) => {
         if (status === "changed" && isThisCall(callId)) hangUp("failed", "key-changed");
@@ -420,6 +422,7 @@ const CallProvider = ({ children }) => {
       if (!isThisCall(callId) || callRef.current.direction !== "outgoing") return;
       clearTimeout(ringTimer.current);
       update({ status: "connecting" });
+      limitFirstConnect(callId);
       try {
         await peerConnection.current.setRemoteDescription(await open(callRef.current, answer));
         await flushCandidates();
@@ -451,7 +454,7 @@ const CallProvider = ({ children }) => {
     const handleRestart = async ({ callId, description, request }) => {
       const current = callRef.current;
       const pc = peerConnection.current;
-      if (!isThisCall(callId) || !pc || !current.connectedAt) return;
+      if (!isThisCall(callId) || !pc || !isAnswered(current)) return;
       try {
         if (request) {
           if (current.direction === "outgoing") restartConnection();
@@ -471,7 +474,7 @@ const CallProvider = ({ children }) => {
           await pc.setRemoteDescription(signal);
         }
       } catch (error) {
-        // The grace period decides: a later restart may still work.
+        // The next try may still work.
         console.error("Could not restart the call's connection:", error);
       }
     };
@@ -481,7 +484,8 @@ const CallProvider = ({ children }) => {
     const resume = () => {
       const current = callRef.current;
       const state = peerConnection.current?.connectionState;
-      if (document.visibilityState !== "visible" || !current?.connectedAt || current.status === "ended") return;
+      if (!current?.connectedAt || current.status === "ended") return;
+      if (remoteAudio.current?.paused) remoteAudio.current.play().catch(() => {}); // phones pause it
       if (current.reconnecting || state === "disconnected" || state === "failed") restartConnection();
     };
 
@@ -513,17 +517,25 @@ const CallProvider = ({ children }) => {
     };
   }); // re-subscribed each render so handlers see the latest helpers
 
-  // Logging out (or leaving the app) during a call ends it.
+  // Logging out, or closing the page, during a call ends it (the other side
+  // would otherwise wait for a reconnection that can't come). Going to another
+  // app doesn't: that only hides the page. While it only rings here, closing
+  // this page says nothing: another device may still answer.
   useEffect(() => {
     const timer = endedTimer;
-    return () => {
-      clearTimeout(timer.current);
+    const tellThem = () => {
       const current = callRef.current;
-      if (current && current.status !== "ended") {
+      if (current && current.status !== "ended" && current.status !== "ringing") {
         socket.emit("endCall", { conversationId: current.conversationId, callId: current.callId, reason: "ended" });
       }
+    };
+    window.addEventListener("pagehide", tellThem);
+    return () => {
+      window.removeEventListener("pagehide", tellThem);
+      clearTimeout(timer.current);
+      tellThem();
       peerConnection.current?.close();
-      localStream.current?.getTracks().forEach((track) => track.stop());
+      localMedia.current?.close();
     };
   }, []);
 
@@ -566,7 +578,7 @@ const CallProvider = ({ children }) => {
   const isBusy = Boolean(call && call.status !== "ended");
 
   return (
-    <CallContext value={{ call, isBusy, startCall, acceptCall, declineCall, endCall, toggleMute, toggleCamera, switchCamera }}>
+    <CallContext value={{ call, isBusy, startCall, acceptCall, declineCall, endCall, toggleMute, toggleCamera, switchCamera, toggleScreen }}>
       {children}
       {/* The other person's voice (for video calls too: video elements are muted). */}
       <audio ref={remoteAudio} autoPlay hidden />

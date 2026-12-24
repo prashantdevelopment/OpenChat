@@ -212,6 +212,24 @@ describe("reconnecting a dropped call (ICE restart)", () => {
         expect((await emitWithAck(a, "callRestart", { conversationId, callId: randomUUID(), request: "yes" })).success).toBe(false);
     });
 
+    it("someone who was offline when the other hung up is told on reconnecting; an outsider's endCall changes nothing", async () => {
+        const [a, b, c] = await Promise.all([connectAs(alice), connectAs(bob), connectAs(carol)]);
+        const callId = randomUUID();
+        const toBob = collect(b, "callRestart");
+        await emitWithAck(c, "endCall", { conversationId, callId, reason: "ended" });
+        await emitWithAck(a, "callRestart", { conversationId, callId, request: true });
+        await settle();
+        expect(toBob).toHaveLength(1); // still going on
+        await emitWithAck(b, "endCall", { conversationId, callId, reason: "ended" });
+        const ended = collect(a, "callEnded");
+        await settle();
+        ended.length = 0;
+        expect((await emitWithAck(a, "callRestart", { conversationId, callId, request: true })).success).toBe(true);
+        await settle();
+        expect(ended).toEqual([{ callId, conversationId, reason: "ended" }]);
+        expect(toBob).toHaveLength(1); // Bob isn't bothered again
+    });
+
     it("an outsider can't send restart signals into someone else's call", async () => {
         const [b, c] = await Promise.all([connectAs(bob), connectAs(carol)]);
         const toBob = collect(b, "callRestart");

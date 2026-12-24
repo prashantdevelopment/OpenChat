@@ -22,6 +22,7 @@ All the features of the big chat apps, but a look that is recognisably OpenChat'
 - **Type:** Anek Latin and Anek Devanagari (one family for both scripts); wide and bold for titles, sentence case everywhere, no monospaced capitals.
 - **List:** search and logo on top, who is online now, the title is the filter (Chats / Unread / Groups), the time follows the message, "Seen" in words.
 - **Chat:** mine solid teal with white text, theirs grey, no shadows; time and "Seen" under the last message of a group; the composer is one piece.
+- **Calls:** always on the dark `--stage`. Round 56px buttons with their names; white = switched on (muted, camera off, sharing), red only for ending. With a picture on, names and buttons fade after 4 s; a tap brings them back. The small picture and the minimised call can be dropped anywhere but never cover the buttons; minimised shows them large, me small.
 - **Phones first:** places in a floating bar with "New chat" beside it, touch targets of 44px, swipe to reply, long press for the menu, double tap for a heart.
 
 ## Earlier: "Jade" (chosen 2026-10-01; still used by pages not yet redone)

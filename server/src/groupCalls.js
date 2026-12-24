@@ -11,10 +11,15 @@ import { isMuted } from "./services/conversation.service.js";
 // key (like a 1:1 call), so the server only relays them. What it keeps, in
 // memory, is who is in each group's call: only members can start or join it,
 // at most MAX_IN_CALL people, and a signal goes only between two people in
-// the same call. Someone who leaves the group (or whose app disconnects)
-// leaves its call.
+// the same call. Someone who leaves the group leaves its call. An app whose
+// connection drops (in the background, WiFi → mobile data) keeps its place for
+// RECONNECT_GRACE_MS: its media still flows between the browsers, and it takes
+// the place back with `rejoin`.
 
 export const MAX_IN_CALL = 6;
+const RECONNECT_GRACE_MS = 30_000;
+// The app said goodbye itself, or its login session ended: no waiting.
+const LEFT_FOR_GOOD = ["client namespace disconnect", "server namespace disconnect"];
 const MEDIA = ["audio", "video"];
 const SIGNAL_KINDS = ["offer", "answer", "candidate"];
 
@@ -43,7 +48,7 @@ const pushCallStart = async ({ hasVisibleApp, groupId, callId, media, from }) =>
     }));
 };
 
-export const createGroupCalls = ({ io, userRoom, hasVisibleApp = async () => false }) => {
+export const createGroupCalls = ({ io, userRoom, hasVisibleApp = async () => false, graceMs = RECONNECT_GRACE_MS, endedCalls }) => {
     const calls = new Map(); // groupId -> { callId, media, startedAt, people: Map(userId -> socketId) }
 
     const summary = (groupId) => {
@@ -59,13 +64,22 @@ export const createGroupCalls = ({ io, userRoom, hasVisibleApp = async () => fal
         new Set([...(await members(groupId)), ...extra]).forEach((id) => io.to(userRoom(id)).emit("groupCallUpdated", state));
     };
 
-    const leave = (groupId, userId, socketId) => {
+    const leave = (groupId, userId, { socketId, lost = false } = {}) => {
         const call = calls.get(groupId);
         if (!call || !call.people.has(userId)) return;
         if (socketId && call.people.get(userId) !== socketId) return; // an older tab of theirs
         call.people.delete(userId);
         call.people.forEach((otherSocket) => io.to(otherSocket).emit("groupCallPeerLeft", { groupId, callId: call.callId, userId }));
-        if (call.people.size === 0) calls.delete(groupId);
+        // The others hung up and one is left, who may already be offline (that
+        // is noticed late): if so, the call is over once their place is gone.
+        if (call.people.size === 1) call.othersHungUp = !lost;
+        const someoneHere = [...call.people.values()].some((id) => io.sockets.sockets.has(id));
+        if (call.people.size === 0 || (!lost && !someoneHere)) {
+            calls.delete(groupId);
+            // Everyone lost their network: whoever comes back opens it again.
+            // Otherwise it is over, also for those offline now.
+            if (!lost || call.othersHungUp) endedCalls.add(groupId, call.callId);
+        }
         tellMembers(groupId, [userId]).catch((error) => console.error("Group call:", error.message));
     };
 
@@ -91,13 +105,24 @@ export const createGroupCalls = ({ io, userRoom, hasVisibleApp = async () => fal
 
         // Start the group's call, or join the one going on. The answer lists
         // who is in it already: the joiner connects to each of them.
-        on("groupCallJoin", async ({ groupId, callId, media }) => {
+        // rejoin: this device was in the call and its connection is back. It
+        // never rings anyone. `back` in the answer (and in what the others
+        // hear) says it still had its place, so the connections between the
+        // browsers can stay; otherwise they are made again.
+        on("groupCallJoin", async ({ groupId, callId, media, rejoin }) => {
             if (typeof groupId !== "string") throw new AppError("Invalid group id", 400);
             const group = await memberGroup(groupId, me).catch((error) => {
                 if (error.name === "CastError") throw new AppError("Invalid group id", 400);
                 throw error;
             });
             let call = calls.get(groupId);
+            if (rejoin === true) {
+                if (call ? call.callId !== callId : endedCalls.has(groupId, callId)) throw new AppError("That call is over", 409, { reason: "over" });
+                const holder = io.sockets.sockets.get(call?.people.get(me));
+                if (holder && holder.id !== socket.id && holder.data.tabId !== socket.data.tabId) {
+                    throw new AppError("You are in this call on another device", 409, { reason: "elsewhere" });
+                }
+            }
             const starting = !call;
             if (starting) {
                 checkCallId(callId);
@@ -107,15 +132,17 @@ export const createGroupCalls = ({ io, userRoom, hasVisibleApp = async () => fal
                 throw new AppError(`At most ${MAX_IN_CALL} people can be in a group call`, 409, { reason: "full" });
             }
             const others = [...call.people.keys()].filter((id) => id !== me);
+            const back = rejoin === true && call.people.has(me);
             // The same person from another device: that one drops out.
             const oldSocket = call.people.get(me);
             if (oldSocket && oldSocket !== socket.id) io.to(oldSocket).emit("groupCallHandledElsewhere", { groupId, callId: call.callId });
             call.people.set(me, socket.id);
+            if (!back) call.othersHungUp = false;
             calls.set(groupId, call);
             socket.data.groupCalls ??= new Set();
             socket.data.groupCalls.add(groupId);
-            others.forEach((id) => io.to(call.people.get(id)).emit("groupCallPeerJoined", { groupId, callId: call.callId, userId: me }));
-            if (starting) {
+            others.forEach((id) => io.to(call.people.get(id)).emit("groupCallPeerJoined", { groupId, callId: call.callId, userId: me, back }));
+            if (starting && rejoin !== true) {
                 const from = await User.findById(me).select(PUBLIC_USER_FIELDS).lean();
                 // Members who muted the group don't ring (the "in progress" bar still shows).
                 group.participants.map(String).filter((id) => id !== me && !isMuted(group, id)).forEach((id) =>
@@ -123,7 +150,7 @@ export const createGroupCalls = ({ io, userRoom, hasVisibleApp = async () => fal
                 pushCallStart({ hasVisibleApp, groupId, callId, media, from }).catch((error) => console.error("Group call push:", error.message));
             }
             await tellMembers(groupId);
-            return { callId: call.callId, media: call.media, participants: others };
+            return { callId: call.callId, media: call.media, participants: others, back };
         });
 
         // An encrypted signal for one other person in the same call.
@@ -137,7 +164,7 @@ export const createGroupCalls = ({ io, userRoom, hasVisibleApp = async () => fal
         });
 
         on("groupCallLeave", async ({ groupId }) => {
-            leave(groupId, me, socket.id);
+            leave(groupId, me, { socketId: socket.id });
         });
 
         // Is there a call in this group now? (Members only.)
@@ -149,7 +176,12 @@ export const createGroupCalls = ({ io, userRoom, hasVisibleApp = async () => fal
             return summary(groupId);
         });
 
-        socket.on("disconnect", () => socket.data.groupCalls?.forEach((groupId) => leave(groupId, me, socket.id)));
+        socket.on("disconnect", (reason) => {
+            const leaveAll = (lost) => socket.data.groupCalls?.forEach((groupId) => leave(groupId, me, { socketId: socket.id, lost }));
+            if (LEFT_FOR_GOOD.includes(reason) && !socket.data.replaced) leaveAll(false);
+            // (Back by then: the place belongs to the new socket, and leave() does nothing.)
+            else if (socket.data.groupCalls) setTimeout(() => leaveAll(true), graceMs).unref();
+        });
     };
 
     return {

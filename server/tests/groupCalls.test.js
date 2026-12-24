@@ -12,8 +12,8 @@ import { connectTestDb, disconnectTestDb, encrypted, registerAndLogin } from "./
 let io, url, people, outsider, groupId;
 const openSockets = [];
 
-const connectAs = (user) => new Promise((resolve, reject) => {
-    const socket = connectClient(url, { extraHeaders: { cookie: user.cookie }, reconnection: false });
+const connectAs = (user, tabId) => new Promise((resolve, reject) => {
+    const socket = connectClient(url, { extraHeaders: { cookie: user.cookie }, reconnection: false, auth: { tabId } });
     openSockets.push(socket);
     socket.received = [];
     socket.onAny((event, data) => socket.received.push({ event, data }));
@@ -29,7 +29,7 @@ const signal = (socket, to, extra = {}) => emit(socket, "groupCallSignal", { gro
 beforeAll(async () => {
     await connectTestDb();
     const httpServer = createServer(app);
-    io = createSocketServer(httpServer, { presenceGraceMs: 50 });
+    io = createSocketServer(httpServer, { presenceGraceMs: 50, groupCallGraceMs: 500 });
     await new Promise((resolve) => httpServer.listen(0, resolve));
     url = `http://localhost:${httpServer.address().port}`;
     people = await Promise.all(["a", "b", "c", "d", "e", "f", "g"].map((n) => registerAndLogin(`${n}_gcall`)));
@@ -169,5 +169,127 @@ describe("leaving", () => {
         expect(eventsOf(b2, "groupCallSignal")).toHaveLength(1);
         expect(eventsOf(b, "groupCallSignal")).toHaveLength(0);
         expect((await signal(b, people[0].id, { callId })).success).toBe(false); // the old device is out
+    });
+});
+
+// The app went to the background or changed networks: the socket drops without
+// a goodbye (engine.close), while the browsers still talk to each other.
+describe("a dropped connection", () => {
+    const drop = (socket) => socket.io.engine.close();
+    const peopleIn = async (socket) => (await emit(socket, "groupCallState", { groupId })).participants.sort();
+
+    it("keeps its place for a while, and the same app takes it back: nobody is told it left, nobody rings", async () => {
+        const [a, c] = await Promise.all([connectAs(people[0]), connectAs(people[2])]);
+        const b = await connectAs(people[1], "tab-of-b-1");
+        const { callId } = await join(a);
+        await join(b);
+        const rings = eventsOf(c, "groupCallRinging").length;
+        drop(b);
+        await settle(100);
+        expect(await peopleIn(a)).toEqual([people[0].id, people[1].id].sort());
+        const b2 = await connectAs(people[1], "tab-of-b-1");
+        expect(await join(b2, { callId, rejoin: true })).toMatchObject({ success: true, back: true, callId, participants: [people[0].id] });
+        await settle(700); // past the old socket's grace period
+        expect(await peopleIn(a)).toEqual([people[0].id, people[1].id].sort());
+        expect(eventsOf(a, "groupCallPeerLeft")).toEqual([]);
+        expect(eventsOf(a, "groupCallPeerJoined").at(-1)).toMatchObject({ userId: people[1].id, back: true });
+        expect(eventsOf(c, "groupCallRinging")).toHaveLength(rings);
+        expect((await signal(a, people[1].id, { callId })).success).toBe(true);
+        await settle();
+        expect(eventsOf(b2, "groupCallSignal")).toHaveLength(1);
+    });
+
+    it("the server hasn't noticed the drop yet: the same tab's new socket still gets the place", async () => {
+        const a = await connectAs(people[0]);
+        const b = await connectAs(people[1], "tab-of-b-2");
+        const { callId } = await join(a);
+        await join(b);
+        const b2 = await connectAs(people[1], "tab-of-b-2"); // b is closed by the server
+        await settle(100);
+        expect(await join(b2, { callId, rejoin: true })).toMatchObject({ success: true, back: true });
+        expect(eventsOf(a, "groupCallPeerLeft")).toEqual([]);
+    });
+
+    it("not back in time: out of the call; coming later it joins anew (back: false)", async () => {
+        const a = await connectAs(people[0]);
+        const b = await connectAs(people[1], "tab-of-b-3");
+        const { callId } = await join(a);
+        await join(b);
+        drop(b);
+        await settle(800);
+        expect(eventsOf(a, "groupCallPeerLeft").map((e) => e.userId)).toEqual([people[1].id]);
+        const b2 = await connectAs(people[1], "tab-of-b-3");
+        expect(await join(b2, { callId, rejoin: true })).toMatchObject({ success: true, back: false, participants: [people[0].id] });
+    });
+
+    it("a second drop counts like the first", async () => {
+        const a = await connectAs(people[0]);
+        const b = await connectAs(people[1], "tab-of-b-5");
+        const { callId } = await join(a);
+        await join(b);
+        drop(b);
+        await settle(100);
+        const b2 = await connectAs(people[1], "tab-of-b-5");
+        await join(b2, { callId, rejoin: true });
+        drop(b2);
+        await settle(800);
+        expect(eventsOf(a, "groupCallPeerLeft").map((e) => e.userId)).toEqual([people[1].id]);
+    });
+
+    it("the server lost the call (a restart): the first one back opens it again without ringing", async () => {
+        const [a, b] = await Promise.all(people.slice(0, 2).map((p) => connectAs(p)));
+        const callId = randomUUID();
+        expect(await join(a, { callId, rejoin: true })).toMatchObject({ success: true, back: false, callId, participants: [] });
+        await settle();
+        expect(eventsOf(b, "groupCallRinging")).toEqual([]);
+    });
+
+    it.each([["soon", 100], ["after its place was given up", 800]])("the others hung up meanwhile: coming back %s finds the call over instead of opening it alone", async (_when, wait) => {
+        const a = await connectAs(people[0]);
+        const b = await connectAs(people[1], "tab-of-b-4");
+        const { callId } = await join(a);
+        await join(b);
+        drop(b);
+        await settle(wait);
+        await emit(a, "groupCallLeave", { groupId });
+        const b2 = await connectAs(people[1], "tab-of-b-4");
+        expect(await join(b2, { callId, rejoin: true })).toMatchObject({ success: false, reason: "over" });
+    });
+
+    it("the others hung up before the server noticed the drop: over as well", async () => {
+        const a = await connectAs(people[0]);
+        const b = await connectAs(people[1], "tab-of-b-6");
+        const { callId } = await join(a);
+        await join(b);
+        await emit(a, "groupCallLeave", { groupId });
+        drop(b);
+        await settle(800);
+        const b2 = await connectAs(people[1], "tab-of-b-6");
+        expect(await join(b2, { callId, rejoin: true })).toMatchObject({ success: false, reason: "over" });
+    });
+
+    it("everyone lost their network: the first one back opens the same call again", async () => {
+        const a = await connectAs(people[0], "tab-of-a-1");
+        const b = await connectAs(people[1], "tab-of-b-7");
+        const { callId } = await join(a);
+        await join(b);
+        drop(a);
+        drop(b);
+        await settle(800);
+        const a2 = await connectAs(people[0], "tab-of-a-1");
+        expect(await join(a2, { callId, rejoin: true })).toMatchObject({ success: true, back: false, participants: [] });
+    });
+
+    it("can't take the place from another device, a newer call or as an outsider", async () => {
+        const a = await connectAs(people[0]);
+        const phone = await connectAs(people[1], "phone-of-b");
+        const { callId } = await join(a);
+        await join(phone);
+        const laptop = await connectAs(people[1], "laptop-of-b");
+        expect(await join(laptop, { callId, rejoin: true })).toMatchObject({ success: false, reason: "elsewhere" });
+        expect(await join(laptop, { callId: randomUUID(), rejoin: true })).toMatchObject({ success: false, reason: "over" });
+        const x = await connectAs(outsider);
+        expect((await join(x, { callId, rejoin: true })).success).toBe(false);
+        expect(eventsOf(phone, "groupCallHandledElsewhere")).toEqual([]);
     });
 });
