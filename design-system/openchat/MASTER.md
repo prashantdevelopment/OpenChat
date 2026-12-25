@@ -26,9 +26,10 @@ All the features of the big chat apps, but a look that is recognisably OpenChat'
 - **Pages with parts (Settings, Discover):** the same two panels as the chats on wide screens, one page at a time with a back arrow on phones. Opened from its parent, the arrow does what the phone's back button does (`useBackTo`).
 - **Info and settings:** parts with a bold title and space between them, no boxes, rules or numbers. Use `components/InfoParts.jsx`: action tiles (icon over one word) for the main things, full-width rows for the rest, red text only for what blocks, leaves, deletes or logs out, `SwitchRow` for on/off.
 - **Dialogs:** a sheet from the bottom on phones with its buttons sharing the width; "Are you sure" is `ConfirmDialog`. Side sheets float beside the page as a panel.
+- **Landing and login:** panels on the desk as in the app; the main one in `--bubble-own` with faint kolam lines and white buttons. Show pieces of the real app, not icons with claims. The mark may draw itself once (`Mark drawn`, `draw-line`, `rise`); nothing else moves by itself, scrolling stays the browser's own. Plain sentences: no slogans in italics, small capitals or numbered features.
 - **Phones first:** places in a floating bar with "New chat" beside it, touch targets of 44px, swipe to reply, long press for the menu, double tap for a heart.
 
-## Earlier: "Jade" (chosen 2026-10-01; still used by the landing and login pages until step 95)
+## Earlier: "Jade" (chosen 2026-10-01; replaced by Kolam)
 
 "Ink & Paper" (below) read too much like Claude: warm cream paper, a serif for headings and a terracotta red. Two rounds of directions on a comparison page (https://claude.ai/artifact/5Ysyp3CDxBkvUP9Vf2bqT4); the user chose **Jade for light** and **J3 Black for dark**, with headings in the app's own sans.
 

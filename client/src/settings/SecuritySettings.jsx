@@ -10,7 +10,7 @@ import { formatLastSeen } from "../lib/time.js";
 import DeviceRow from "./DeviceRow.jsx";
 import PasskeySettings from "./PasskeySettings.jsx";
 import { SaveBar } from "./SettingsForm.jsx";
-import { showFieldErrors } from "./showFieldErrors.js";
+import { showFieldErrors } from "../lib/showFieldErrors.js";
 import { Button } from "@/components/ui/button";
 import { toastManager } from "@/components/ui/toast";
 

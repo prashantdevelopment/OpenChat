@@ -1,5 +1,6 @@
 import { API_URL } from "../api/api.js";
 import { useProviders } from "../lib/providers.js";
+import { Or } from "./AuthCard.jsx";
 
 // Google's "G" in its four colours (Google's sign-in branding guidelines).
 const GoogleLogo = () => (
@@ -18,18 +19,16 @@ const GoogleLogo = () => (
 const GoogleButton = ({ remember = true }) => {
   if (!useProviders()?.google) return null;
   return (
-    <div className="mb-8">
+    <>
       <a
         href={`${API_URL}/api/auth/google${remember ? "" : "?remember=0"}`}
-        className="flex h-12.5 min-h-[44px] w-full items-center justify-center gap-3 rounded-full border border-foreground/25 bg-card px-6 text-[0.9375rem] font-medium text-foreground no-underline transition-colors duration-150 hover:bg-accent"
+        className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-input px-6 font-semibold text-foreground no-underline transition-colors duration-150 hover:bg-accent"
       >
         <GoogleLogo />
         Continue with Google
       </a>
-      <p aria-hidden="true" className="mt-8 flex items-center gap-4 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
-        or
-      </p>
-    </div>
+      <Or />
+    </>
   );
 };
 

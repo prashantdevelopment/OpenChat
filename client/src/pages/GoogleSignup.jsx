@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import { flushSync } from "react-dom";
 import { Link, Navigate } from "react-router";
-import { KeyRoundIcon } from "lucide-react";
 import api from "../api/api.js";
 import { useAuth } from "../auth/AuthContext.js";
 import { createKeyBundle } from "../crypto/keys.js";
+import { showFieldErrors } from "../lib/showFieldErrors.js";
 import AuthCard, { SubmitButton } from "../components/AuthCard.jsx";
+import FormAlert from "../components/FormAlert.jsx";
 import PageMeta from "../components/PageMeta.jsx";
 import FormField, { PasswordInput } from "../components/FormField.jsx";
+import PasswordWarning from "../components/PasswordWarning.jsx";
 import StateSelect from "../components/StateSelect.jsx";
 
 const FIELD_ORDER = ["name", "username", "encryptionPassword", "state"];
@@ -44,12 +45,7 @@ const GoogleSignup = () => {
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
-  const showErrors = (errors) => {
-    // flushSync: render the messages, then focus the first wrong field.
-    flushSync(() => setFieldErrors(errors));
-    const first = FIELD_ORDER.find((field) => errors[field]);
-    if (first) document.getElementById(first)?.focus();
-  };
+  const showErrors = (errors) => showFieldErrors(setFieldErrors, errors, FIELD_ORDER);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -105,7 +101,6 @@ const GoogleSignup = () => {
   return (
     <AuthCard
       title="Almost there"
-      tagline={["From Kashmir", "to Kanyakumari."]}
       description={`Signed in with Google as ${pending.email}. Pick how people see you, and a password for your messages.`}
       footer={
         <>
@@ -114,21 +109,15 @@ const GoogleSignup = () => {
       }
     >
       <PageMeta title="Create account" noindex />
-      <form onSubmit={handleSubmit} noValidate className="space-y-6">
-        {formError ? (
-          <p role="alert" className="border border-destructive-foreground/40 px-3 py-2 text-sm text-destructive-foreground">
-            {formError}
-          </p>
-        ) : null}
-
-        <FormField id="name" label="Name" hint="Shown in chats. Any language, up to 40 characters." error={fieldErrors.name}>
+      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <FormField id="name" label="Name" hint="In any language." error={fieldErrors.name}>
           {(props) => <input {...props} name="name" type="text" className="field" autoComplete="name" maxLength={40} value={form.name} onChange={handleChange} />}
         </FormField>
 
         <FormField
           id="username"
           label="Username"
-          hint="How people find you. 3–30 characters: letters, numbers, dots and underscores; starts with a letter or number."
+          hint="People find you by it. Letters, numbers, dots and underscores."
           error={fieldErrors.username}
         >
           {(props) => (
@@ -145,18 +134,15 @@ const GoogleSignup = () => {
           {(props) => <PasswordInput {...props} name="encryptionPassword" autoComplete="new-password" value={form.encryptionPassword} onChange={handleChange} />}
         </FormField>
 
-        <div className="flex gap-3 border-y border-border py-4 text-sm">
-          <KeyRoundIcon aria-hidden="true" strokeWidth={1.4} className="mt-0.5 size-4 shrink-0 text-brand" />
-          <p>
-            <strong className="font-semibold">Don&apos;t lose this password.</strong> Only it unlocks your encrypted messages. If you
-            forget it, they can&apos;t be recovered, not even by OpenChat or Google.
-          </p>
-        </div>
+        <PasswordWarning title="Don't lose this password.">
+          Only it unlocks your encrypted messages. If you forget it, they can&apos;t be recovered, not even by OpenChat or Google.
+        </PasswordWarning>
 
         <FormField id="state" label="Your state" error={fieldErrors.state}>
           {(props) => <StateSelect {...props} name="state" value={form.state} onChange={handleChange} />}
         </FormField>
 
+        {formError ? <FormAlert>{formError}</FormAlert> : null}
         <SubmitButton loading={isSubmitting}>Create account</SubmitButton>
       </form>
     </AuthCard>

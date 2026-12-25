@@ -4,7 +4,7 @@
 // app's own scripts all go to the network as if it weren't here, so no
 // message, key or other private data is ever stored by it.
 // Bump the version to replace the stored files.
-const CACHE = "openchat-offline-v1";
+const CACHE = "openchat-offline-v2";
 const OFFLINE_URL = "/offline.html";
 const STORED = [OFFLINE_URL, "/favicon.svg"];
 

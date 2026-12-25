@@ -17,7 +17,7 @@ const ProtectedRoute = () => {
   const location = useLocation();
 
   if (!currentUser) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
   // Calls, new-message and group-invite alerts live here, above the pages, so they keep
   // going between chat, Discover and settings.

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { FingerprintIcon } from "lucide-react";
 import { useAuth } from "../auth/AuthContext.js";
-import AuthCard, { SubmitButton } from "../components/AuthCard.jsx";
+import AuthCard, { Or, SubmitButton } from "../components/AuthCard.jsx";
+import FormAlert from "../components/FormAlert.jsx";
 import PageMeta from "../components/PageMeta.jsx";
 import FormField, { PasswordInput } from "../components/FormField.jsx";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,7 @@ const Unlock = () => {
           This account was created before OpenChat had end-to-end encryption, so it has no keys.
           Please log out and create a new account.
         </p>
-        <Button variant="outline" className="mt-6 h-12 w-full rounded-full border-foreground sm:h-12" onClick={logout}>
+        <Button size="lg" className="mt-6 w-full" onClick={logout}>
           Log out
         </Button>
       </AuthCard>
@@ -78,12 +79,11 @@ const Unlock = () => {
   return (
     <AuthCard
       title="Unlock your messages"
-      tagline={["Your key", "stays with you."]}
-      description={`Hi ${displayName(currentUser)}, your messages are end-to-end encrypted. ${passkeys.length ? `Use your fingerprint, face or ${passwordName}` : `Enter your ${passwordName}`} to unlock them on this device.`}
+      description={`Hi ${displayName(currentUser)}, your messages are locked. ${passkeys.length ? `Use your fingerprint, face or ${passwordName}` : `Enter your ${passwordName}`} to unlock them on this device.`}
       footer={
         <>
           Not you?{" "}
-          <Button variant="link" className="h-auto p-0 text-foreground underline sm:h-auto" onClick={logout}>
+          <Button variant="link" className="h-auto p-0 underline" onClick={logout}>
             Log out
           </Button>
         </>
@@ -91,25 +91,18 @@ const Unlock = () => {
     >
       <PageMeta title="Unlock" noindex />
       {error ? (
-        <p role="alert" className="mb-6 border border-destructive-foreground/40 px-3 py-2 text-sm text-destructive-foreground">
-          {error}
-        </p>
+        <div className="mb-5"><FormAlert>{error}</FormAlert></div>
       ) : null}
       {passkeys.length ? (
         <>
-          <Button className="h-12 w-full gap-3 rounded-full text-[0.9375rem] sm:h-12" loading={isUsingPasskey} onClick={handlePasskey}>
-            <FingerprintIcon aria-hidden="true" strokeWidth={1.5} />
+          <Button size="lg" className="w-full" loading={isUsingPasskey} onClick={handlePasskey}>
+            <FingerprintIcon aria-hidden="true" />
             Unlock with fingerprint or face
           </Button>
-          <p className="my-6 flex items-center gap-3 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">
-            <span aria-hidden="true" className="h-px flex-1 bg-border" />
-            or with your {passwordName}
-            <span aria-hidden="true" className="h-px flex-1 bg-border" />
-          </p>
+          <Or>or with your {passwordName}</Or>
         </>
       ) : null}
-      <form onSubmit={handleSubmit} className="space-y-6">
-
+      <form onSubmit={handleSubmit} className="space-y-5">
         <FormField id="unlock-password" label={passwordName === "password" ? "Password" : "Encryption password"}>
           {(props) => (
             <PasswordInput
@@ -125,9 +118,8 @@ const Unlock = () => {
       </form>
 
       <p className="mt-6 text-sm text-muted-foreground">
-        <strong className="font-semibold text-foreground">Forgot your {passwordName}?</strong> Your messages are
-        end-to-end encrypted, so nobody, not even OpenChat, can recover them without it. You can log out and
-        create a new account, but the old messages will stay locked.
+        <strong className="font-semibold text-foreground">Forgot your {passwordName}?</strong> Nobody can open your messages without it, not even OpenChat. You can
+        log out and create a new account, but the old messages stay locked.
       </p>
     </AuthCard>
   );

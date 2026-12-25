@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Link, Navigate, useLocation } from "react-router";
 import { useAuth } from "../auth/AuthContext.js";
 import AuthCard, { SubmitButton } from "../components/AuthCard.jsx";
+import FormAlert, { FormNote } from "../components/FormAlert.jsx";
 import PageMeta from "../components/PageMeta.jsx";
 import FormField, { PasswordInput } from "../components/FormField.jsx";
+import { SwitchRow } from "../components/InfoParts.jsx";
 import GoogleButton from "../components/GoogleButton.jsx";
 import { toastManager } from "@/components/ui/toast";
 
@@ -50,30 +52,28 @@ const Login = () => {
   return (
     <AuthCard
       title="Log in"
-      description="Welcome back. Your messages are end-to-end encrypted."
+      description="Welcome back."
       footer={
         <>
-          No account yet? <Link to="/register">Create one</Link>
+          New here? <Link to="/register">Create an account</Link>
         </>
       }
     >
       <PageMeta title="Log in" />
       <GoogleButton remember={remember} />
-      <form onSubmit={handleLogin} className="space-y-6">
+      <form onSubmit={handleLogin} className="space-y-5">
         {googleNote && !error ? (
-          <p role="status" className="border-l-2 border-brand pl-4 text-sm">
+          <FormNote>
             {googleNote}
-          </p>
+          </FormNote>
         ) : null}
         {sessionEnded && !error ? (
-          <p role="status" className="border-l-2 border-brand pl-4 text-sm">
+          <FormNote>
             Your session ended. Log in again to carry on where you were.
-          </p>
+          </FormNote>
         ) : null}
         {error ? (
-          <p role="alert" className="border border-destructive-foreground/40 px-3 py-2 text-sm text-destructive-foreground">
-            {error}
-          </p>
+          <FormAlert>{error}</FormAlert>
         ) : null}
 
         <FormField id="identifier" label="Email or username">
@@ -102,23 +102,7 @@ const Login = () => {
           )}
         </FormField>
 
-        <label className="flex cursor-pointer items-start justify-between gap-6">
-          <span>
-            <span className="block text-sm font-medium">Keep me logged in</span>
-            <span id="remember-hint" className="mt-0.5 block text-xs text-muted-foreground">
-              Turn off on a shared computer: you&apos;re logged out when the browser closes.
-            </span>
-          </span>
-          <input
-            id="remember"
-            type="checkbox"
-            role="switch"
-            checked={remember}
-            onChange={(e) => setRemember(e.target.checked)}
-            aria-describedby="remember-hint"
-            className="switch mt-0.5"
-          />
-        </label>
+        <SwitchRow label="Keep me logged in" hint="Turn it off on a shared computer." checked={remember} onChange={(e) => setRemember(e.target.checked)} />
 
         <SubmitButton loading={isSubmitting}>Log in</SubmitButton>
       </form>

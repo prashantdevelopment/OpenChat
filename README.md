@@ -47,7 +47,6 @@ The main learning goals are:
 
 - React.js
 - Framer Motion
-- GSAP
 
 ### Backend
 

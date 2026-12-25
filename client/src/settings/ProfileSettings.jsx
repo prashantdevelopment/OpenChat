@@ -8,7 +8,7 @@ import StateSelect from "../components/StateSelect.jsx";
 import { makeAvatar } from "../lib/images.js";
 import { displayName } from "../lib/people.js";
 import { SaveBar, SavedStatus } from "./SettingsForm.jsx";
-import { showFieldErrors } from "./showFieldErrors.js";
+import { showFieldErrors } from "../lib/showFieldErrors.js";
 import { Button } from "@/components/ui/button";
 
 const MAX_BIO_LENGTH = 160; // same limit as the server

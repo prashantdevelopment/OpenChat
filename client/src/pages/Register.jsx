@@ -4,16 +4,26 @@ import { Link, Navigate } from "react-router";
 import api from "../api/api.js";
 import { useAuth } from "../auth/AuthContext.js";
 import { createKeyBundle } from "../crypto/keys.js";
-import { KeyRoundIcon } from "lucide-react";
+import { showFieldErrors } from "../lib/showFieldErrors.js";
 import AuthCard, { SubmitButton } from "../components/AuthCard.jsx";
+import FormAlert, { FormNote } from "../components/FormAlert.jsx";
 import PageMeta from "../components/PageMeta.jsx";
 import FormField, { PasswordInput } from "../components/FormField.jsx";
+import PasswordWarning from "../components/PasswordWarning.jsx";
 import StateSelect from "../components/StateSelect.jsx";
 import GoogleButton from "../components/GoogleButton.jsx";
 import { useProviders } from "../lib/providers.js";
 import { Button } from "@/components/ui/button";
 
 const FIELD_ORDER = ["name", "username", "email", "password", "state"];
+// Asked for before the email code is sent, not after it was typed.
+const MISSING = {
+  name: "Enter your name",
+  username: "Pick a username",
+  email: "Enter your email",
+  password: "Choose a password",
+  state: "Choose your state",
+};
 
 // Two steps: the details, then the 6-digit code emailed to the address (a real
 // inbox behind every account; server: emailCode.service.js). The keys are made
@@ -43,13 +53,7 @@ const Register = () => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  // flushSync: render the messages now, then move focus to the first wrong
-  // field, so a screen reader reads its label and its error.
-  const showErrors = (errors) => {
-    flushSync(() => setFieldErrors(errors));
-    const firstInvalid = [...FIELD_ORDER, "code"].find((field) => errors[field]);
-    if (firstInvalid) document.getElementById(firstInvalid)?.focus();
-  };
+  const showErrors = (errors) => showFieldErrors(setFieldErrors, errors, [...FIELD_ORDER, "code"]);
 
   const sendCode = async () => {
     const res = await api.post("/users/email-code", { email: form.email });
@@ -86,9 +90,11 @@ const Register = () => {
 
   const handleDetails = async (e) => {
     e.preventDefault();
-    setIsSubmitting(true);
     setFieldErrors({});
     setFormError("");
+    const missing = Object.entries(MISSING).filter(([field]) => !form[field].trim());
+    if (missing.length) return showErrors(Object.fromEntries(missing));
+    setIsSubmitting(true);
     // A server without email codes (only ever the test setup) creates the account at once.
     if (providers?.emailCode === false) {
       await createAccount(undefined);
@@ -136,28 +142,25 @@ const Register = () => {
 
   const waitSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
   const alert = formError ? (
-    <p role="alert" className="border border-destructive-foreground/40 px-3 py-2 text-sm text-destructive-foreground">
-      {formError}
-    </p>
+    <FormAlert>{formError}</FormAlert>
   ) : null;
 
   if (step === "code") {
     return (
       <AuthCard
         title="Check your email"
-        tagline={["From Kashmir", "to Kanyakumari."]}
         description={`We sent a 6-digit code to ${form.email.trim()}. It works for 10 minutes. Not there? Look in Spam or Promotions.`}
         footer={
           <>
             Wrong address?{" "}
-            <Button variant="link" className="h-auto p-0 text-foreground underline sm:h-auto" onClick={() => setStep("details")}>
+            <Button variant="link" className="h-auto p-0 underline" onClick={() => setStep("details")}>
               Change your details
             </Button>
           </>
         }
       >
         <PageMeta title="Create account" />
-        <form onSubmit={handleCode} noValidate className="space-y-6">
+        <form onSubmit={handleCode} noValidate className="space-y-5">
           {alert}
           <FormField id="code" label="Code from the email" error={fieldErrors.code}>
             {(props) => (
@@ -168,7 +171,7 @@ const Register = () => {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
-                className="field font-mono text-2xl tracking-[0.4em]"
+                className="field h-14 text-center text-2xl font-semibold tracking-[0.4em] tabular-nums"
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
               />
@@ -179,7 +182,7 @@ const Register = () => {
             {waitSeconds > 0 ? (
               `You can ask for a new code in ${waitSeconds} s.`
             ) : (
-              <Button variant="link" className="h-auto p-0 text-foreground underline sm:h-auto" onClick={resend}>
+              <Button variant="link" className="h-auto p-0 underline" onClick={resend}>
                 Send a new code
               </Button>
             )}
@@ -192,8 +195,7 @@ const Register = () => {
   return (
     <AuthCard
       title="Create your account"
-      tagline={["From Kashmir", "to Kanyakumari."]}
-      description="Your messages are end-to-end encrypted: only you and the people you talk to can read them."
+      description="Free, and no phone number needed."
       footer={
         <>
           Already have an account? <Link to="/login">Log in</Link>
@@ -203,26 +205,23 @@ const Register = () => {
       <PageMeta title="Create account" />
       {providers?.full ? (
         // At most MAX_USERS accounts for now (server: signupLimit.service.js).
-        <div role="status" className="border-l-2 border-brand pl-4">
-          <p className="font-heading text-xl">OpenChat is full for now.</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+        <FormNote>
+          <p className="font-semibold">OpenChat is full for now.</p>
+          <p className="mt-1 text-muted-foreground">
             We&apos;re letting people in a few at a time while we grow. Please check back soon. Already have an account?{" "}
             <Link to="/login">Log in</Link> as always.
           </p>
-        </div>
+        </FormNote>
       ) : (
         <GoogleButton />
       )}
       {providers?.full ? null : providers && !providers.emailSignup ? (
-        <p role="status" className="border-l-2 border-brand pl-4 text-sm">
+        <FormNote>
           Sign-up with email is paused right now. Use Continue with Google above.
-        </p>
+        </FormNote>
       ) : (
-        <form onSubmit={handleDetails} noValidate className="space-y-6">
-          {alert}
-
-          {/* Always sent, also empty: the server then says the name is missing. */}
-          <FormField id="name" label="Name" hint="Shown in chats. Any language, up to 40 characters." error={fieldErrors.name}>
+        <form onSubmit={handleDetails} noValidate className="space-y-5">
+          <FormField id="name" label="Name" hint="In any language." error={fieldErrors.name}>
             {(props) => (
               <input {...props} name="name" type="text" className="field" autoComplete="name" maxLength={40} value={form.name} onChange={handleChange} />
             )}
@@ -231,7 +230,7 @@ const Register = () => {
           <FormField
             id="username"
             label="Username"
-            hint="How people find you. 3–30 characters: letters, numbers, dots and underscores; starts with a letter or number."
+            hint="People find you by it. Letters, numbers, dots and underscores."
             error={fieldErrors.username}
           >
             {(props) => (
@@ -275,18 +274,16 @@ const Register = () => {
           </FormField>
 
           {/* The password is also the key to the messages: say so before it is chosen. */}
-          <div className="flex gap-3 border-y border-border py-4 text-sm">
-            <KeyRoundIcon aria-hidden="true" strokeWidth={1.4} className="mt-0.5 size-4 shrink-0 text-brand" />
-            <p>
-              <strong className="font-semibold">Don&apos;t lose your password.</strong> It also unlocks your
-              encrypted messages. If you forget it, they can&apos;t be recovered, not even by OpenChat.
-            </p>
-          </div>
+          <PasswordWarning title="Don't lose your password.">
+            It also unlocks your encrypted messages. If you forget it, they can&apos;t be recovered, not even by OpenChat.
+          </PasswordWarning>
 
           <FormField id="state" label="Your state" error={fieldErrors.state}>
             {(props) => <StateSelect {...props} name="state" value={form.state} onChange={handleChange} />}
           </FormField>
 
+          {/* Beside the button: at the top of this long form a phone would not show it. */}
+          {alert}
           <SubmitButton loading={isSubmitting}>{providers?.emailCode === false ? "Create account" : "Continue"}</SubmitButton>
         </form>
       )}

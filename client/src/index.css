@@ -376,6 +376,38 @@
   mask: url("/kolam.svg") 0 0 / 176px 176px;
 }
 
+/* Drawn or shown once when the page opens (landing, login). --at: when. Not
+   with reduced motion: then everything is simply there. */
+@utility draw-line {
+  @media (prefers-reduced-motion: no-preference) {
+    stroke-dasharray: 1;
+    animation: draw-line 1.3s 0.1s cubic-bezier(0.6, 0, 0.2, 1) both;
+  }
+}
+@keyframes draw-line {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@utility rise {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rise 0.45s var(--at, 0s) var(--ease-out-soft) both;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
 /* The bottom of a phone's screen: clear of its home bar. */
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);

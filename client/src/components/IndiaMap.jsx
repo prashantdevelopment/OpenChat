@@ -8,7 +8,7 @@ import { stateName } from "../lib/people.js";
 // people are online there. Click or tap a state to choose it; the chosen one
 // is filled, with an outline and a pin. For pointer users: the list of states is the
 // accessible way to choose, so the drawing itself is described as one image.
-const IndiaMap = ({ counts, selected, onSelect }) => {
+const IndiaMap = ({ counts, selected, onSelect, label = "Map of India, each state deeper in colour the more people are online there. Use the list of states to choose one." }) => {
   const [hovered, setHovered] = useState(null);
   const chosen = MAP.states.find((state) => state.code === selected);
   // The outlined states are drawn last, so no neighbour covers their outline.
@@ -20,7 +20,7 @@ const IndiaMap = ({ counts, selected, onSelect }) => {
       <svg
         viewBox={`0 0 ${MAP.width} ${MAP.height}`}
         role="img"
-        aria-label="Map of India, each state deeper in colour the more people are online there. Use the list of states to choose one."
+        aria-label={label}
         className="absolute inset-0 size-full overflow-visible"
       >
         {MAP.disputed.map((d, i) => (

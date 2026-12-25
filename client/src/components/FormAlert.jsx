@@ -8,4 +8,11 @@ const FormAlert = ({ children }) => (
   </p>
 );
 
+// Something to know before filling in the form.
+export const FormNote = ({ children }) => (
+  <div role="status" className="rounded-xl bg-muted px-3.5 py-2.5 text-sm">
+    {children}
+  </div>
+);
+
 export default FormAlert;

@@ -25,7 +25,7 @@ const inlineScriptHashes = (file) => {
 // The app's pages (keep in step with client/src/App.jsx). Anything else still
 // gets the app, which shows "Page not found", but with a real 404 status, so
 // search engines don't count it as a page.
-const APP_PAGES = [/^\/$/, /^\/(login|register|register\/google|discover|settings)\/?$/, /^\/chat(\/[0-9a-f]{24})?\/?$/, /^\/u\/[^/]+\/?$/];
+const APP_PAGES = [/^\/$/, /^\/(login|register|register\/google|discover)\/?$/, /^\/settings(\/[a-z]+)?\/?$/, /^\/chat(\/[0-9a-f]{24})?\/?$/, /^\/u\/[^/]+\/?$/];
 export const isAppPage = (pathname) => APP_PAGES.some((pattern) => pattern.test(pathname));
 
 export const createClientApp = () => {
