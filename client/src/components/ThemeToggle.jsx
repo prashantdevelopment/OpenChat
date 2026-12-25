@@ -1,17 +1,13 @@
-import { useState } from "react";
 import { MoonIcon, SunIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { applyThemeChoice } from "../lib/theme.js";
+import { setLook, useLook } from "../lib/theme.js";
 
-// Switches between the light (default) and dark look. More choices (colour,
-// wallpaper) are in Settings.
+// Switches between the light and dark look. More choices (colour, wallpaper,
+// match device) are in Settings.
 const ThemeToggle = ({ className }) => {
-  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains("dark"));
-
-  const toggle = () => setIsDark(applyThemeChoice(isDark ? "light" : "dark"));
-
+  const { isDark } = useLook();
   return (
-    <Button variant="ghost" size="icon-xl" className={className} onClick={toggle} aria-label="Dark theme" aria-pressed={isDark}>
+    <Button variant="ghost" size="icon-xl" className={className} onClick={() => setLook({ mode: isDark ? "light" : "dark" })} aria-label="Dark theme" aria-pressed={isDark}>
       {isDark ? <SunIcon aria-hidden="true" /> : <MoonIcon aria-hidden="true" />}
     </Button>
   );

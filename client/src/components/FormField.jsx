@@ -15,13 +15,13 @@ const FormField = ({ id, label, hint, error, children }) => {
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
 
   return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="block font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-semibold">
         {label}
       </label>
       {children({ id, "aria-describedby": describedBy, "aria-invalid": error ? true : undefined })}
       {hint ? (
-        <p id={hintId} className="text-xs text-muted-foreground">
+        <p id={hintId} className="text-sm text-muted-foreground">
           {hint}
         </p>
       ) : null}
@@ -44,13 +44,13 @@ export const PasswordInput = (props) => {
       <Button
         type="button"
         variant="ghost"
-        size="icon"
-        className="absolute top-1/2 right-0 size-11 -translate-y-1/2 rounded-full text-muted-foreground sm:size-11"
+        size="icon-xl"
+        className="absolute top-1/2 right-0.5 -translate-y-1/2 text-muted-foreground"
         aria-label="Show password"
         aria-pressed={isVisible}
         onClick={() => setIsVisible((visible) => !visible)}
       >
-        {isVisible ? <EyeOffIcon aria-hidden="true" strokeWidth={1.4} /> : <EyeIcon aria-hidden="true" strokeWidth={1.4} />}
+        {isVisible ? <EyeOffIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
       </Button>
     </div>
   );

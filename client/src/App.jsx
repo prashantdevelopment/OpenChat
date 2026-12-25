@@ -76,7 +76,7 @@ const App = () => {
           }
         />
         <Route
-          path="/settings"
+          path="/settings/:section?"
           element={
             <Suspense fallback={<PageSpinner />}>
               <PageFade>

@@ -5,7 +5,10 @@ import { unlockPrivateKey } from "../crypto/keys.js";
 import { canUsePasskeys, createPasskeyCopy, forgetPasskey } from "../crypto/passkeys.js";
 import { deletePasskey, fetchPasskeys, passkeyProblem, savePasskey } from "../lib/passkeys.js";
 import { formatFullDateTime } from "../lib/time.js";
-import FormField, { PasswordInput } from "./FormField.jsx";
+import FormAlert from "../components/FormAlert.jsx";
+import FormField, { PasswordInput } from "../components/FormField.jsx";
+import { InfoSection } from "../components/InfoParts.jsx";
+import DeviceRow from "./DeviceRow.jsx";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { toastManager } from "@/components/ui/toast";
@@ -89,41 +92,32 @@ const PasskeySettings = () => {
   };
 
   return (
-    <div className="mt-8 border-t border-border pt-6">
-      <h3 className="font-medium">Unlock with fingerprint or face</h3>
-      <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-        On a new login or after clearing the browser, unlock your messages with this device&apos;s fingerprint, face or screen lock instead of typing
-        your {passwordName}. The secret stays in the device: OpenChat never sees it.
+    <InfoSection title="Fingerprint or face">
+      <p className="mt-1 text-muted-foreground">
+        Unlock your messages on this device without typing your {passwordName}. The secret stays in the device: OpenChat never sees it.
       </p>
       {loadError ? (
-        <p role="alert" className="mt-3 text-sm text-destructive-foreground">
-          {loadError}
-        </p>
+        <FormAlert>{loadError}</FormAlert>
       ) : passkeys === null ? (
-        <p role="status" className="mt-3 text-sm text-muted-foreground">
-          Loading...
+        <p role="status" className="mt-3 text-muted-foreground">
+          Loading…
         </p>
       ) : (
         <>
           {passkeys.length ? (
-            <ul aria-label="Devices that unlock with a passkey" className="mt-3 divide-y divide-border border-y border-border">
+            <ul aria-label="Devices that unlock with a passkey" className="mt-2">
               {passkeys.map((passkey) => (
-                <li key={passkey._id} className="flex items-center gap-3 py-3">
-                  <FingerprintIcon aria-hidden="true" strokeWidth={1.4} className="size-5 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{passkey.name}</span>
-                    <span className="block text-xs text-muted-foreground">Added {formatFullDateTime(passkey.createdAt)}</span>
-                  </span>
-                  <Button variant="outline" loading={busy === passkey._id} onClick={() => remove(passkey)} className="h-11 rounded-full border-foreground/25 px-5 sm:h-11">
+                <DeviceRow key={passkey._id} Icon={FingerprintIcon} name={passkey.name} detail={`Added ${formatFullDateTime(passkey.createdAt)}`}>
+                  <Button variant="secondary" loading={busy === passkey._id} onClick={() => remove(passkey)}>
                     Remove<span className="sr-only"> {passkey.name}</span>
                   </Button>
-                </li>
+                </DeviceRow>
               ))}
             </ul>
           ) : null}
           {canUsePasskeys() ? (
-            <Button variant="outline" onClick={() => openAdding(true)} className="mt-4 h-11 rounded-full border-foreground px-6 sm:h-11">
-              <FingerprintIcon aria-hidden="true" strokeWidth={1.4} />
+            <Button variant="secondary" onClick={() => openAdding(true)} className="mt-3">
+              <FingerprintIcon aria-hidden="true" />
               Add this device
             </Button>
           ) : (
@@ -134,34 +128,30 @@ const PasskeySettings = () => {
 
       <Dialog open={adding} onOpenChange={openAdding}>
         <DialogPopup>
-          <form onSubmit={add}>
+          <form onSubmit={add} className="contents">
             <DialogHeader>
-              <DialogTitle className="font-heading text-3xl font-normal">Unlock with fingerprint or face</DialogTitle>
+              <DialogTitle>Unlock with fingerprint or face</DialogTitle>
               <DialogDescription>
                 Enter your {passwordName} once. Then your device asks for your fingerprint, face or screen lock to make a passkey for OpenChat.
               </DialogDescription>
             </DialogHeader>
             <DialogPanel className="space-y-4">
-              {addError ? (
-                <p role="alert" className="border border-destructive-foreground/40 px-3 py-2 text-sm text-destructive-foreground">
-                  {addError}
-                </p>
-              ) : null}
+              {addError ? <FormAlert>{addError}</FormAlert> : null}
               <input type="text" name="username" autoComplete="username" value={currentUser.username} readOnly hidden />
               <FormField id="passkey-password" label={passwordName === "password" ? "Password" : "Encryption password"}>
                 {(props) => <PasswordInput {...props} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
               </FormField>
             </DialogPanel>
             <DialogFooter>
-              <DialogClose render={<Button type="button" variant="outline" className="min-h-[44px] rounded-full px-5" />}>Cancel</DialogClose>
-              <Button type="submit" className="min-h-[44px] rounded-full px-5" loading={busy === "add"} disabled={!password}>
+              <DialogClose render={<Button variant="secondary" />}>Cancel</DialogClose>
+              <Button type="submit" loading={busy === "add"} disabled={!password}>
                 Continue
               </Button>
             </DialogFooter>
           </form>
         </DialogPopup>
       </Dialog>
-    </div>
+    </InfoSection>
   );
 };
 

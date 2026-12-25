@@ -23,6 +23,9 @@ const GroupChatHeader = ({ group, currentUserId, nameOf, headingLevel: Heading =
     watchGroupCall(group._id);
   }, [group._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const cannotCall = callDisabled || Boolean(ongoing);
+  const startCall = (media) => joinGroupCall({ groupId: group._id, media });
+
   const status = typing.length ? (
     <span data-typing className="font-medium text-brand">
       {typing.length === 1 ? `${nameOf(typing[0])} is typing…` : `${typing.length} people are typing…`}
@@ -58,17 +61,27 @@ const GroupChatHeader = ({ group, currentUserId, nameOf, headingLevel: Heading =
       </div>
       {/* The two ways to call, in one piece. */}
       <div className="flex shrink-0 rounded-full bg-muted">
-        <Button variant="ghost" size="icon-lg" aria-label={`Group voice call ${group.name}`} disabled={callDisabled || Boolean(ongoing)} onClick={() => joinGroupCall({ groupId: group._id, media: "audio" })}>
+        <Button variant="ghost" size="icon-lg" aria-label={`Group voice call ${group.name}`} disabled={cannotCall} onClick={() => startCall("audio")}>
           <PhoneIcon aria-hidden="true" />
         </Button>
-        <Button variant="ghost" size="icon-lg" aria-label={`Group video call ${group.name}`} disabled={callDisabled || Boolean(ongoing)} onClick={() => joinGroupCall({ groupId: group._id, media: "video" })}>
+        <Button variant="ghost" size="icon-lg" aria-label={`Group video call ${group.name}`} disabled={cannotCall} onClick={() => startCall("video")}>
           <VideoIcon aria-hidden="true" />
         </Button>
       </div>
       <Button variant="ghost" size="icon-lg" aria-label="Search in chat" title="Search in chat" onClick={onSearch}>
         <SearchIcon aria-hidden="true" />
       </Button>
-      <GroupSheet open={infoOpen} onOpenChange={setInfoOpen} groupId={group._id} currentUserId={currentUserId} mutedUntil={group.mutedUntil} onMuteChange={onMuteChange} />
+      <GroupSheet
+        open={infoOpen}
+        onOpenChange={setInfoOpen}
+        groupId={group._id}
+        currentUserId={currentUserId}
+        onCall={startCall}
+        callDisabled={cannotCall}
+        onSearch={onSearch}
+        mutedUntil={group.mutedUntil}
+        onMuteChange={onMuteChange}
+      />
     </header>
     {ongoing && !inThisCall ? (
       <div role="status" className="flex shrink-0 items-center gap-3 bg-muted px-4 py-2 md:px-6">

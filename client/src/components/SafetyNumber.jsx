@@ -1,72 +1,27 @@
-import { useEffect, useState } from "react";
-import { computeSafetyNumber } from "../crypto/safetyNumber.js";
+import { useSafetyNumber } from "../hooks/useSafetyNumber.js";
+import { SafetyDigits } from "./InfoParts.jsx";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 
 // The safety number dialog, to be compared with the other person (see
 // crypto/safetyNumber.js). Opened from the chat header's menu.
 const SafetyNumber = ({ myPublicKey, peerPublicKey, peerName, open, onOpenChange }) => {
-  const [result, setResult] = useState({ forKeys: null, number: null });
-  const keys = `${myPublicKey}|${peerPublicKey}`;
-
-  useEffect(() => {
-    if (!myPublicKey || !peerPublicKey) return;
-    let ignore = false;
-    computeSafetyNumber(myPublicKey, peerPublicKey).then((number) => {
-      if (!ignore) setResult({ forKeys: keys, number });
-    });
-    return () => {
-      ignore = true;
-    };
-  }, [myPublicKey, peerPublicKey, keys]);
-
-  if (!myPublicKey || !peerPublicKey) {
-    return null;
-  }
-  const number = result.forKeys === keys ? result.number : null;
-
+  const number = useSafetyNumber(myPublicKey, peerPublicKey);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>Verify encryption with {peerName}</DialogTitle>
+          <DialogTitle>Safety number with {peerName}</DialogTitle>
           <DialogDescription>
-            Messages with {peerName} are end-to-end encrypted. To make sure nobody is in the middle,
-            compare this safety number with {peerName} in person or on a call. It must be exactly the
-            same on both screens.
+            Compare it with {peerName} in person or on a call. The same on both screens means nobody is reading along.
           </DialogDescription>
         </DialogHeader>
-
         <DialogPanel>
-          <label htmlFor="safety-number" className="text-sm font-medium">
-            Safety number
-          </label>
-          {/* <output>: the result of a calculation. 3 rows of 4 groups, so it is
-              easy to compare line by line. */}
-          <output
-            id="safety-number"
-            className="mt-2 grid grid-cols-4 gap-x-4 gap-y-2 rounded-lg bg-muted p-4 text-center font-mono text-base tracking-wider"
-          >
-            {number
-              ? number.split(" ").map((group, i) => <span key={i}>{group} </span>)
-              : <span className="col-span-4">Calculating...</span>}
-          </output>
-          <p className="mt-4 text-sm text-muted-foreground">
-            If the numbers are different, don&apos;t share anything private in this chat.
-          </p>
+          <SafetyDigits number={number} />
+          <p className="mt-3 text-sm text-muted-foreground">If the numbers are different, don&apos;t share anything private in this chat.</p>
         </DialogPanel>
-
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>Done</DialogClose>
+          <DialogClose render={<Button />}>Done</DialogClose>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

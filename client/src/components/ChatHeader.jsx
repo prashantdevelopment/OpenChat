@@ -115,6 +115,11 @@ const ChatHeader = ({ peer, currentUser, conversationId, conversationKey, photos
         photos={photos}
         blocked={blocked}
         onBlockedChange={onBlockedChange}
+        onCall={onCall}
+        callDisabled={callDisabled}
+        onSearch={onSearch}
+        onMute={() => setMuteOpen(true)}
+        mutedUntil={mutedUntil}
       />
       {peer ? (
         <MuteDialog open={muteOpen} onOpenChange={setMuteOpen} conversationId={conversationId} name={name} mutedUntil={mutedUntil} onChanged={onMuteChange} />

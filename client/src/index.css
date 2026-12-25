@@ -181,13 +181,13 @@
     --bubble-own: #0F7B4F;
     --desk: #E4EEE7;
 }
-[data-theme="chai"] {
-    --primary: #8C4A22;
+[data-theme="jamun"] {
+    --primary: #6B3F7A;
     --primary-foreground: #FFFFFF;
-    --brand: #8C4A22;
-    --ring: #8C4A22;
-    --bubble-own: #8C4A22;
-    --desk: #EFE7E0;
+    --brand: #6B3F7A;
+    --ring: #6B3F7A;
+    --bubble-own: #6B3F7A;
+    --desk: #ECE6EF;
 }
 [data-theme="graphite"] {
     --primary: #2B2F2E;
@@ -249,12 +249,12 @@
     --ring: #E4E8E6;
     --bubble-own: #404645;
 }
-.dark[data-theme="chai"] {
-    --primary: #E5A57C;
-    --primary-foreground: #2B1306;
-    --brand: #E8AF8A;
-    --ring: #E8AF8A;
-    --bubble-own: #7A401D;
+.dark[data-theme="jamun"] {
+    --primary: #CFA3E0;
+    --primary-foreground: #260F30;
+    --brand: #CFA3E0;
+    --ring: #CFA3E0;
+    --bubble-own: #6B3F7A;
 }
 
 @layer base {
@@ -283,11 +283,9 @@
   body {
     @apply bg-background font-sans text-base leading-normal text-foreground antialiased;
   }
-  /* Headings: Anek's wide, heavy cut. (:where keeps it weaker than any class.) */
+  /* Headings: Anek's wide, heavy cut. */
   h1, h2, h3, .font-heading {
     @apply font-heading;
-  }
-  :where(h1, h2, h3, .font-heading) {
     font-weight: 700;
     font-stretch: 108%;
     letter-spacing: -0.015em;
@@ -367,12 +365,15 @@
   background-color: var(--canvas);
   :root[data-wallpaper="kolam"] &::before {
     content: "";
-    position: absolute;
-    inset: 0;
     z-index: -1;
-    background-color: var(--canvas-line);
-    mask: url("/kolam.svg") 0 0 / 176px 176px;
+    @apply kolam-lines;
   }
+}
+@utility kolam-lines {
+  position: absolute;
+  inset: 0;
+  background-color: var(--canvas-line);
+  mask: url("/kolam.svg") 0 0 / 176px 176px;
 }
 
 /* The bottom of a phone's screen: clear of its home bar. */

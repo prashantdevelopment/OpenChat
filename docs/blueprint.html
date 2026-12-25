@@ -52,7 +52,7 @@ flowchart TD
     register --> chat
     chat --> convo["Conversation /chat/:conversationId"]
     chat --> discover["Discover /discover"]
-    chat --> settings["Settings /settings"]
+    chat --> settings["Settings /settings/:section"]
     discover --> profile["User profile /u/:username"]
     profile -.-> convo
     convo -.-> call(["Call overlay - voice / video"])
@@ -344,7 +344,7 @@ erDiagram
       <tr><th>#</th><th>Step</th><th>Status</th></tr>
         <tr><td>92</td><td>New logo, look, chat list and chat screen; message actions</td><td class="done">done</td></tr>
         <tr><td>93</td><td>Video and voice calls</td><td class="done">done</td></tr>
-        <tr><td>94</td><td>Settings, Discover, Profile, sheets</td><td>todo</td></tr>
+        <tr><td>94</td><td>Settings, Discover, Profile, sheets</td><td class="done">done</td></tr>
         <tr><td>95</td><td>Landing, login, register, offline page, share image</td><td>todo</td></tr>
     </table>
   </section>

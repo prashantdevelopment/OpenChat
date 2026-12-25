@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { CircleAlertIcon } from "lucide-react";
-import Avatar from "./Avatar.jsx";
+import FormAlert from "./FormAlert.jsx";
 import FormField from "./FormField.jsx";
-import { Sheet, SheetPopup, SheetTitle } from "@/components/ui/sheet";
+import { PersonChoice } from "./PersonRow.jsx";
+import { Sheet, SheetPopup } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { createGroupWithKey } from "../lib/groupKeys.js";
 import { useAuth } from "../auth/AuthContext.js";
-import { displayName, handle } from "../lib/people.js";
 
 const MAX_NAME_LENGTH = 50;
 
@@ -79,20 +78,17 @@ const NewGroupSheet = ({ open, onOpenChange, onClosed, conversations, currentUse
     >
       <SheetPopup title="New group">
         <form onSubmit={handleSubmit} noValidate className="flex min-h-full flex-col">
-          <div className="space-y-5 px-6 pt-6 pb-4">
-            <SheetTitle>Start a group</SheetTitle>
-            <p className="text-sm text-muted-foreground">Pick people you already chat with. Each gets an invite and joins only if they accept.</p>
-            <FormField id="group-name" label="Group name" hint={`Up to ${MAX_NAME_LENGTH} characters, any language.`} error={nameError}>
+          <div className="px-5 pt-2 pb-4">
+            <FormField id="group-name" label="Group name" error={nameError}>
               {(props) => (
                 <input {...props} type="text" className="field" maxLength={MAX_NAME_LENGTH} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
               )}
             </FormField>
           </div>
 
-          <fieldset className="min-h-0 flex-1 border-t border-border px-6 pt-4">
-            <legend className="float-left mb-3 w-full font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">
-              Invite · {chosen.length} chosen
-            </legend>
+          <fieldset className="min-h-0 flex-1 px-5 pb-4">
+            <legend className="float-left w-full text-sm font-semibold">Who to invite{chosen.length ? ` · ${chosen.length} chosen` : ""}</legend>
+            <p className="clear-both mb-2 text-sm text-muted-foreground">People you already chat with. They join when they accept.</p>
             {people.length > 6 ? (
               <input
                 type="search"
@@ -104,35 +100,21 @@ const NewGroupSheet = ({ open, onOpenChange, onClosed, conversations, currentUse
               />
             ) : null}
             {people.length === 0 ? (
-              <p className="clear-both py-4 text-sm text-muted-foreground">Write to someone first: groups are made from your chats.</p>
+              <p className="py-4 text-muted-foreground">Write to someone first: groups are made from your chats.</p>
             ) : shown.length === 0 ? (
-              <p className="clear-both py-4 text-sm text-muted-foreground">No chat matches “{filter}”.</p>
+              <p className="py-4 text-muted-foreground">No chat matches “{filter}”.</p>
             ) : (
-              <ul className="clear-both">
+              <ul>
                 {shown.map((person) => (
-                  <li key={person._id}>
-                    <label className="flex min-h-[56px] cursor-pointer items-center gap-3 rounded-lg px-1 hover:bg-accent/60">
-                      <Avatar name={displayName(person)} avatarId={person.avatar} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{displayName(person)}</span>
-                        <span className="block truncate text-xs text-muted-foreground">{handle(person)}</span>
-                      </span>
-                      <input type="checkbox" className="size-5 shrink-0 accent-brand" checked={chosen.includes(person._id)} onChange={() => toggle(person._id)} />
-                    </label>
-                  </li>
+                  <PersonChoice key={person._id} user={person} checked={chosen.includes(person._id)} onChange={() => toggle(person._id)} />
                 ))}
               </ul>
             )}
           </fieldset>
 
-          <div className="sticky bottom-0 space-y-3 border-t border-border bg-background px-6 py-4">
-            {formError ? (
-              <p role="alert" className="flex items-start gap-1.5 text-sm text-destructive-foreground">
-                <CircleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                {formError}
-              </p>
-            ) : null}
-            <Button type="submit" className="min-h-[44px] w-full rounded-full" loading={isSubmitting}>
+          <div className="sticky bottom-0 space-y-3 bg-background px-5 pt-2 pb-5">
+            {formError ? <FormAlert>{formError}</FormAlert> : null}
+            <Button type="submit" size="lg" className="w-full" loading={isSubmitting}>
               {chosen.length ? `Create and invite ${chosen.length}` : "Create group"}
             </Button>
           </div>

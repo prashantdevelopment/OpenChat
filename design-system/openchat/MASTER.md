@@ -18,14 +18,17 @@
 All the features of the big chat apps, but a look that is recognisably OpenChat's. Not to do: a coloured header band over the list, filter chips, ticks, a patterned wallpaper by default, bubbles with the time inside. No yellow, red or blue as theme colours (red only for deleting and ending a call).
 
 - **Mark:** one unbroken kolam line round a dot; its corner is repeated on avatars (round, bottom-left drawn out) and on the last bubble of a group. Groups are rounded squares.
-- **Colour:** teal `#0F766E` (dark `#2DD4BF`), white page, tinted desk around the panels on wide screens. Tokens and themes (teal, neem, chai, graphite) in `client/src/index.css`; text pairs pass WCAG AA.
+- **Colour:** teal `#0F766E` (dark `#2DD4BF`), white page, tinted desk around the panels on wide screens. Tokens and themes (teal, neem, jamun, graphite) in `client/src/index.css`; text pairs pass WCAG AA.
 - **Type:** Anek Latin and Anek Devanagari (one family for both scripts); wide and bold for titles, sentence case everywhere, no monospaced capitals.
 - **List:** search and logo on top, who is online now, the title is the filter (Chats / Unread / Groups), the time follows the message, "Seen" in words.
 - **Chat:** mine solid teal with white text, theirs grey, no shadows; time and "Seen" under the last message of a group; the composer is one piece.
 - **Calls:** always on the dark `--stage`. Round 56px buttons with their names; white = switched on (muted, camera off, sharing), red only for ending. With a picture on, names and buttons fade after 4 s; a tap brings them back. The small picture and the minimised call can be dropped anywhere but never cover the buttons; minimised shows them large, me small.
+- **Pages with parts (Settings, Discover):** the same two panels as the chats on wide screens, one page at a time with a back arrow on phones. Opened from its parent, the arrow does what the phone's back button does (`useBackTo`).
+- **Info and settings:** parts with a bold title and space between them, no boxes, rules or numbers. Use `components/InfoParts.jsx`: action tiles (icon over one word) for the main things, full-width rows for the rest, red text only for what blocks, leaves, deletes or logs out, `SwitchRow` for on/off.
+- **Dialogs:** a sheet from the bottom on phones with its buttons sharing the width; "Are you sure" is `ConfirmDialog`. Side sheets float beside the page as a panel.
 - **Phones first:** places in a floating bar with "New chat" beside it, touch targets of 44px, swipe to reply, long press for the menu, double tap for a heart.
 
-## Earlier: "Jade" (chosen 2026-10-01; still used by pages not yet redone)
+## Earlier: "Jade" (chosen 2026-10-01; still used by the landing and login pages until step 95)
 
 "Ink & Paper" (below) read too much like Claude: warm cream paper, a serif for headings and a terracotta red. Two rounds of directions on a comparison page (https://claude.ai/artifact/5Ysyp3CDxBkvUP9Vf2bqT4); the user chose **Jade for light** and **J3 Black for dark**, with headings in the app's own sans.
 

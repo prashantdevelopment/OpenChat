@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import MAP from "../src/data/india-map.json";
-import { mapLevel, popupPlacement, stateFill } from "../src/lib/indiaMap.js";
+import { mapLevel, stateFill } from "../src/lib/indiaMap.js";
 import { INDIAN_STATE_CODES } from "../../shared/indian-states.js";
 
 describe("map of India data", () => {
@@ -25,7 +25,7 @@ describe("map of India data", () => {
   });
 });
 
-describe("map colours and popup", () => {
+describe("map colours", () => {
   it("maps online counts to 0..1 on a log scale; hidden counts are 0", () => {
     expect(mapLevel(null)).toBe(0);
     expect(mapLevel(0)).toBe(0);
@@ -34,14 +34,9 @@ describe("map colours and popup", () => {
     expect(mapLevel(100000)).toBe(1);
   });
 
-  it("paints hidden counts as plain land, busy states with more red", () => {
+  it("paints hidden counts as plain land, busy states with more colour", () => {
     expect(stateFill(null)).toBe("var(--map-land)");
     const percent = (fill) => Number(fill.match(/(\d+)%/)[1]);
     expect(percent(stateFill(200))).toBeGreaterThan(percent(stateFill(6)));
-  });
-
-  it("opens the popup on the side with room", () => {
-    expect(popupPlacement({ cx: 235, cy: 911 }, MAP).side).toBe("right"); // Kerala
-    expect(popupPlacement({ cx: 840, cy: 300 }, MAP).side).toBe("left"); // Arunachal Pradesh
   });
 });

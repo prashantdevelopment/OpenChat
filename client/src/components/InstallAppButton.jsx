@@ -41,7 +41,7 @@ const InstallAppButton = ({ variant = "hero", className }) => {
       <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle className="font-heading text-3xl font-normal">Install OpenChat</DialogTitle>
+            <DialogTitle>Install OpenChat</DialogTitle>
             <DialogDescription>It opens like an app, in its own window, from your home screen. Nothing to download from a store.</DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -65,7 +65,7 @@ const InstallAppButton = ({ variant = "hero", className }) => {
             )}
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button type="button" className="min-h-[44px] rounded-full px-5" />}>Got it</DialogClose>
+            <DialogClose render={<Button />}>Got it</DialogClose>
           </DialogFooter>
         </DialogPopup>
       </Dialog>

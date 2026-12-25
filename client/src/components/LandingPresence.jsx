@@ -2,11 +2,10 @@ import { useEffect, useState } from "react";
 import ArrowLink from "./ArrowLink.jsx";
 import { Skeleton } from "@/components/ui/skeleton";
 import api from "../api/api.js";
-import { INDIAN_STATES } from "../../../shared/indian-states.js";
+import { stateName } from "../lib/people.js";
 
 const REFRESH_MS = 30_000;
 const TOP = 5;
-const stateName = (code) => INDIAN_STATES.find((state) => state.code === code)?.name ?? code;
 const formatCount = (n) => n.toLocaleString("en-IN");
 
 // The public online counts ({ states, total }; null = fewer than 5), fetched

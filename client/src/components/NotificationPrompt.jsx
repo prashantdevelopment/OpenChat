@@ -44,16 +44,16 @@ const NotificationPrompt = () => {
     <Dialog open={open} onOpenChange={close}>
       <DialogPopup>
         <DialogHeader>
-          <BellRingIcon aria-hidden="true" strokeWidth={1.4} className="mb-2 size-8 text-brand" />
-          <DialogTitle className="font-heading text-3xl font-normal">Turn on notifications?</DialogTitle>
+          <BellRingIcon aria-hidden="true" className="mb-2 size-8 text-brand" />
+          <DialogTitle>Turn on notifications?</DialogTitle>
           <DialogDescription>
             Know when a message or a call comes in, even when OpenChat is in the background or closed. Your browser will ask you to allow
             it. You can change this anytime in Settings.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button type="button" variant="outline" className="min-h-[44px] rounded-full px-5" />}>Not now</DialogClose>
-          <Button type="button" className="min-h-[44px] rounded-full px-5" loading={busy} onClick={turnOn}>
+          <DialogClose render={<Button variant="secondary" />}>Not now</DialogClose>
+          <Button loading={busy} onClick={turnOn}>
             Turn on
           </Button>
         </DialogFooter>

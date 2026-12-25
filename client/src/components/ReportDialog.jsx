@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
-import { ArrowUpRightIcon } from "lucide-react";
 import { MAX_REPORT_DETAILS, REPORT_REASONS, reportUser } from "../lib/blocks.js";
+import FormAlert from "./FormAlert.jsx";
+import { RadioRow, SwitchRow } from "./InfoParts.jsx";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@/components/ui/dialog";
 import { toastManager } from "@/components/ui/toast";
@@ -49,35 +50,30 @@ const ReportDialog = ({ user, conversationId, open, onOpenChange, canBlock, befo
         {/* contents: the popup lays out header, panel and footer itself. */}
         <form onSubmit={submit} noValidate className="contents">
           <DialogHeader>
-            <DialogTitle className="font-heading text-3xl font-normal">Report {displayName(user)}</DialogTitle>
+            <DialogTitle>Report {displayName(user)}</DialogTitle>
             <DialogDescription>
               Your messages are end-to-end encrypted, so we can&apos;t read them. Tell us what happened. {displayName(user)} won&apos;t be told who reported them.
             </DialogDescription>
           </DialogHeader>
-          <DialogPanel className="space-y-6">
+          <DialogPanel className="space-y-5">
             <fieldset>
-              <legend className="mb-2 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">Reason</legend>
-              <div className="divide-y divide-border border-y border-border">
-                {REPORT_REASONS.map(({ value, label }) => (
-                  <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3 py-2">
-                    <input
-                      type="radio"
-                      name="report-reason"
-                      value={value}
-                      checked={reason === value}
-                      onChange={() => {
-                        setReason(value);
-                        setError(null);
-                      }}
-                      className="size-4.5 accent-brand"
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
+              <legend className="mb-1 text-sm font-semibold">Reason</legend>
+              {REPORT_REASONS.map(({ value, label }) => (
+                <RadioRow
+                  key={value}
+                  label={label}
+                  name="report-reason"
+                  value={value}
+                  checked={reason === value}
+                  onChange={() => {
+                    setReason(value);
+                    setError(null);
+                  }}
+                />
+              ))}
             </fieldset>
             <div>
-              <label htmlFor={detailsId} className="block font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">
+              <label htmlFor={detailsId} className="mb-1.5 block text-sm font-semibold">
                 What happened? (optional)
               </label>
               <textarea
@@ -88,32 +84,19 @@ const ReportDialog = ({ user, conversationId, open, onOpenChange, canBlock, befo
                 rows={3}
                 className="field h-auto resize-none"
               />
-              <p className="mt-1 text-right text-xs text-muted-foreground">
+              <p className="mt-1 text-right text-sm text-muted-foreground">
                 {details.length} of {MAX_REPORT_DETAILS}
               </p>
             </div>
             {canBlock ? (
-              <label className="flex cursor-pointer items-start justify-between gap-6">
-                <span>
-                  <span className="block font-medium">Also block {displayName(user)}</span>
-                  <span className="mt-1 block text-sm text-muted-foreground">You won&apos;t be able to message or call each other.</span>
-                </span>
-                <input type="checkbox" role="switch" checked={alsoBlock} onChange={(e) => setAlsoBlock(e.target.checked)} className="switch mt-0.5" />
-              </label>
+              <SwitchRow label={`Also block ${displayName(user)}`} hint="You won't be able to message or call each other." checked={alsoBlock} onChange={(e) => setAlsoBlock(e.target.checked)} />
             ) : null}
-            {error ? (
-              <p role="alert" className="border border-destructive-foreground/40 px-3 py-2 text-sm text-destructive-foreground">
-                {error}
-              </p>
-            ) : null}
+            {error ? <FormAlert>{error}</FormAlert> : null}
           </DialogPanel>
           <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" className="h-11 rounded-full px-5 sm:h-11" />}>Cancel</DialogClose>
-            <Button type="submit" loading={sending} className="h-11 gap-3 rounded-full pr-1 pl-5 sm:h-11">
+            <DialogClose render={<Button variant="secondary" />}>Cancel</DialogClose>
+            <Button type="submit" loading={sending}>
               Send report
-              <span aria-hidden="true" className="grid size-8.5 place-items-center rounded-full bg-primary-foreground text-primary">
-                <ArrowUpRightIcon strokeWidth={1.7} />
-              </span>
             </Button>
           </DialogFooter>
         </form>

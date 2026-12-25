@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
+import { BellIcon, BellOffIcon, PhoneIcon, SearchIcon, UserRoundIcon, VideoIcon } from "lucide-react";
 import { useDecryptedText } from "../crypto/hooks.js";
-import { computeSafetyNumber } from "../crypto/safetyNumber.js";
 import { parseAttachmentContent } from "../lib/messageContent.js";
 import { loadDecrypted } from "../lib/encryptedFiles.js";
-import { INDIAN_STATES } from "../../../shared/indian-states.js";
+import { useCloseThen } from "../hooks/useCloseThen.js";
+import { useSafetyNumber } from "../hooks/useSafetyNumber.js";
+import { isMutedNow } from "../lib/mute.js";
 import ViewableAvatar from "./PhotoViewer.jsx";
 import PersonActions from "./PersonActions.jsx";
 import MediaViewer from "./MediaViewer.jsx";
+import { ActionTile, ActionTiles, InfoSection, SafetyDigits } from "./InfoParts.jsx";
 import { Sheet, SheetPopup, SheetTitle } from "@/components/ui/sheet";
-import { displayName, handle } from "../lib/people.js";
+import { displayName, handle, stateName } from "../lib/people.js";
 
-const stateName = (code) => INDIAN_STATES.find((state) => state.code === code)?.name;
-const SHOWN_PHOTOS = 9;
+const SHOWN_PHOTOS = 6;
 
 // A shared photo, small; tap it to see it full screen. Decrypted in the
 // browser like in the chat.
@@ -37,7 +39,7 @@ const SharedPhoto = ({ message, conversationKey, peerId, peerName }) => {
   }, [fileId, attachment]);
 
   return (
-    <li className="aspect-square overflow-hidden rounded-md bg-muted">
+    <li className="aspect-square overflow-hidden rounded-xl bg-muted">
       {url ? (
         <>
           <button type="button" onClick={() => setViewing(true)} aria-label={`${label}. View full screen`} className="block size-full cursor-zoom-in border-0 bg-transparent p-0">
@@ -50,79 +52,65 @@ const SharedPhoto = ({ message, conversationKey, peerId, peerName }) => {
   );
 };
 
-const Section = ({ title, aside, children }) => (
-  <section className="border-t border-border px-6 py-5">
-    <h3 className="flex items-baseline justify-between text-sm font-medium">
-      {title}
-      {aside ? <span className="font-mono text-xs font-normal text-muted-foreground">{aside}</span> : null}
-    </h3>
-    {children}
-  </section>
-);
-
 // Contact info for the open chat (tap the name in the header): who they are,
-// the photos shared in this chat, the safety number to compare, and block /
-// report. A side sheet on wider screens, the whole screen on phones.
-const ContactSheet = ({ open, onOpenChange, peer, myPublicKey, conversationId, conversationKey, photos, blocked, onBlockedChange }) => {
-  const [safety, setSafety] = useState({ keys: null, number: null });
-  const keys = `${myPublicKey}|${peer?.publicKey}`;
-
-  useEffect(() => {
-    if (!open || !myPublicKey || !peer?.publicKey) return;
-    let ignore = false;
-    computeSafetyNumber(myPublicKey, peer.publicKey).then((number) => !ignore && setSafety({ keys, number }));
-    return () => {
-      ignore = true;
-    };
-  }, [open, myPublicKey, peer?.publicKey, keys]);
-
+// call, search and mute, the photos shared in this chat, the safety number to
+// compare, and block / report. Calling, searching and muting happen after the
+// sheet has closed.
+const ContactSheet = ({ open, onOpenChange, peer, myPublicKey, conversationId, conversationKey, photos, blocked, onBlockedChange, onCall, callDisabled, onSearch, onMute, mutedUntil }) => {
+  const { closeThen, runAfterClose } = useCloseThen(onOpenChange);
+  const number = useSafetyNumber(open ? myPublicKey : null, peer?.publicKey);
   if (!peer) return null;
+
   const name = displayName(peer);
-  const number = safety.keys === keys ? safety.number : null;
-  const place = stateName(peer.state);
+  const muted = isMutedNow(mutedUntil);
   const shown = photos.filter((message) => message.attachment?.fileId).slice(-SHOWN_PHOTOS).reverse();
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={onOpenChange} onOpenChangeComplete={runAfterClose}>
       <SheetPopup title="Contact info">
-        <div className="flex flex-col items-center px-6 pt-8 pb-6 text-center">
-          <ViewableAvatar name={name} avatarId={peer.avatar} className="size-24 bg-brand text-5xl text-brand-foreground" />
-          <SheetTitle className="mt-5 max-w-full wrap-break-word">{name}</SheetTitle>
-          <p className="mt-1 text-sm text-muted-foreground">{handle(peer)}</p>
-          <p className="mt-3 font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase">{place ? `${place} · ` : ""}on OpenChat</p>
-          {peer.bio ? <p className="mt-4 font-heading text-[1.25rem] leading-snug">“{peer.bio}”</p> : null}
-          <Link to={`/u/${peer.username}`} className="mt-4 text-sm text-foreground underline-offset-4">
-            View full profile
-          </Link>
+        <div className="flex flex-col items-center px-5 pt-3 pb-4 text-center">
+          <ViewableAvatar name={name} avatarId={peer.avatar} className="size-28" />
+          <SheetTitle className="mt-4 max-w-full wrap-break-word">{name}</SheetTitle>
+          <p className="mt-0.5 text-muted-foreground">{[handle(peer), stateName(peer.state)].filter(Boolean).join(" · ")}</p>
+          {peer.bio ? <p className="mt-3 max-w-full wrap-break-word">{peer.bio}</p> : null}
+          <ActionTiles>
+            <ActionTile Icon={PhoneIcon} label="Voice" aria-label={`Voice call ${name}`} disabled={callDisabled} onClick={closeThen(() => onCall("audio"))} />
+            <ActionTile Icon={VideoIcon} label="Video" aria-label={`Video call ${name}`} disabled={callDisabled} onClick={closeThen(() => onCall("video"))} />
+            <ActionTile Icon={SearchIcon} label="Search" aria-label="Search in chat" onClick={closeThen(onSearch)} />
+            <ActionTile Icon={muted ? BellIcon : BellOffIcon} label={muted ? "Unmute" : "Mute"} onClick={closeThen(onMute)} />
+          </ActionTiles>
         </div>
 
-        <Section title="Shared photos" aside={photos.length}>
-          {shown.length ? (
-            <ul aria-label="Shared photos" className="mt-3 grid grid-cols-3 gap-2">
-              {shown.map((message) => (
-                <SharedPhoto key={message._id} message={message} conversationKey={conversationKey} peerId={peer._id} peerName={name} />
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-2 text-sm text-muted-foreground italic">Photos you share will show here.</p>
-          )}
-        </Section>
+        <div className="px-5 pb-4">
+          <InfoSection title="Shared photos" aside={photos.length || undefined}>
+            {shown.length ? (
+              <ul aria-label="Shared photos" className="mt-3 grid grid-cols-3 gap-1.5">
+                {shown.map((message) => (
+                  <SharedPhoto key={message._id} message={message} conversationKey={conversationKey} peerId={peer._id} peerName={name} />
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-muted-foreground">Photos you send each other show here.</p>
+            )}
+          </InfoSection>
 
-        {peer.publicKey ? (
-          <Section title="Safety number">
-            <p className="mt-1 text-sm text-muted-foreground">
-              Your chat is end-to-end encrypted. Compare this number with {name} in person or on a call; it must be the same on both screens.
-            </p>
-            <p aria-label="Safety number digits" className="mt-3 grid grid-cols-4 gap-x-3 gap-y-1.5 font-mono text-sm tracking-wider">
-              {number ? number.split(" ").map((group, i) => <span key={i}>{group}</span>) : <span className="col-span-4">Calculating...</span>}
-            </p>
-          </Section>
-        ) : null}
+          {peer.publicKey ? (
+            <InfoSection title="Safety number">
+              <p className="mt-1 text-sm text-muted-foreground">
+                Compare it with {name} in person or on a call. The same on both screens means nobody is reading along.
+              </p>
+              <SafetyDigits number={number} className="mt-3" />
+            </InfoSection>
+          ) : null}
 
-        <Section title="Block or report">
-          <p className="mt-1 mb-4 text-sm text-muted-foreground">They won&apos;t be told. Reports are anonymous.</p>
-          <PersonActions user={peer} blocked={blocked} conversationId={conversationId} onBlockedChange={onBlockedChange} />
-        </Section>
+          <div className="pt-2">
+            <Link to={`/u/${peer.username}`} className="-mx-3 flex min-h-13 items-center gap-4 rounded-2xl px-3 font-medium no-underline hover:bg-accent focus-visible:-outline-offset-2">
+              <UserRoundIcon aria-hidden="true" className="size-5.5 shrink-0 text-muted-foreground" />
+              View profile
+            </Link>
+            <PersonActions user={peer} blocked={blocked} conversationId={conversationId} onBlockedChange={onBlockedChange} />
+          </div>
+        </div>
       </SheetPopup>
     </Sheet>
   );

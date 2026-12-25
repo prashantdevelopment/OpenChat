@@ -4,12 +4,12 @@ import { BrowserRouter } from 'react-router'
 import { domAnimation, LazyMotion, MotionConfig } from 'motion/react'
 import './index.css'
 import './lib/pwa.js'
-import { syncStatusBar } from './lib/theme.js'
+import { startLook } from './lib/theme.js'
 import App from './App.jsx'
 import AuthProvider from './auth/AuthProvider.jsx'
 import { ToastProvider } from './components/ui/toast.jsx'
 
-syncStatusBar() // the phone's status bar in the chosen colour
+startLook()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

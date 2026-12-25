@@ -1,9 +1,14 @@
+import { INDIAN_STATES } from "../../../shared/indian-states.js";
+
 // How a person is named on screen: their name, Instagram-style, with the
 // @username as the small line under it. Accounts from before names existed
 // have none, so the username stands in.
 export const displayName = (user) => user?.name || user?.username || "";
 
 export const handle = (user) => (user?.username ? `@${user.username}` : "");
+
+// "kerala" -> "Kerala"; undefined for no (or an unknown) state.
+export const stateName = (code) => INDIAN_STATES.find((state) => state.code === code)?.name;
 
 // A colour of their own for everyone without a photo, and for their name in a
 // group. The same name always gets the same one. fill: behind white letters
